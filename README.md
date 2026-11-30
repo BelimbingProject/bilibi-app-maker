@@ -30,7 +30,7 @@ cd my-bilibi
 
 Your copy opens at `https://bilibi.localhost`. If you run more than one Bilibi on this computer, give each its own name with `BILIBI_DEV_HOST=<name>.localhost` in `.env` beside `./bilibi`; see [Settings](docs/guides/settings.md).
 
-Leave `./bilibi start` running; it rebuilds and reloads when the code changes. Run `./bilibi update` any time, including in another terminal while start is running, to bring your application and sources to their saved commits. After the one-time adoption below, it first moves `maker.lock` to the newest maker and lists the maker commits, so you can publish that change in a pull request.
+Leave `./bilibi start` running; it rebuilds when the code changes. Refresh the browser to see the change. Run `./bilibi update` any time, including in another terminal while start is running, to bring your application and sources to their saved commits. After the one-time adoption below, it first moves `maker.lock` to the newest maker and lists the maker commits, so you can publish that change in a pull request.
 
 Setup records the official maker in `maker.toml` and `maker.lock`, then prepares sources and prerequisites such as Rust, PostgreSQL and Node. It does not build, start services or migrate a database. Repeated setup uses the same lock; `./bilibi update` deliberately takes newer maker and application versions. The first start builds Bilibi, so it takes a while. On the first start, Bilibi opens in your browser at the sign-in page. Later starts print its address. Sign in as `ai@agent.my` / `bilibi-dev`. You now have the Platform on its own: sign-in, companies, people, users, permissions and audit.
 
