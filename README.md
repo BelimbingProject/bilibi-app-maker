@@ -122,6 +122,16 @@ Check asks about each part with new commits. Say yes to use them and save the bu
 - [Taking maker updates](docs/guides/maker-updates.md): `./bilibi update` for adopted applications (`maker.lock`, going back, one-time adoption, recovery) and `./bilibi upgrade` for merging maker files and moving the Platform.
 - [Application repositories](docs/guides/about.md): where changes belong and what the maker provides.
 
+## CI runners
+
+The workflows use GitHub-hosted runners by default. To use a self-hosted runner, set the repository or organization variable `BILIBI_RUNNER` to its runner label, for example `self-hosted`. Every job uses that label. Without the variable, each job keeps its GitHub-hosted default.
+
+Use a Linux x86-64 runner with Docker installed and available to the runner user. The check job starts a disposable PostgreSQL 18 service container, so the runner must be able to pull `postgres:18` and reach its published localhost port. GitHub Actions removes the container after the job. No sudo or PostgreSQL server installation is needed on the runner.
+
+For the build and check, install Git, curl, rustup, a C compiler, binutils (`objdump`), the PostgreSQL client (`psql`), Python 3 with `venv`, and `/usr/bin/time`. The runner also needs network access to GitHub and the tool and package downloads used by the build. See [Build requirements](docs/guides/releasing.md#build-requirements) for the pinned tools and native prerequisites.
+
+Only run trusted code on a self-hosted runner: pull requests can run workflow code with the runner user's access to the machine and Docker.
+
 ## File length
 
 CI warns about a Rust file over 800 lines that is new or got longer in your pull request. It fails only when the pull request body gives no reason for a listed file.

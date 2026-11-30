@@ -17,10 +17,23 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.BILIBI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: setup_check
+          POSTGRES_DB: setup_check
+        ports:
+          - 127.0.0.1::5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
     env:
-      BILIBI_CHECK_DATABASE_URL: postgresql://postgres@127.0.0.1:5439/setup_check
       TMPDIR: ${{ github.workspace }}/build/tmp
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -30,17 +43,12 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.6.0'
-      - name: Install native prerequisites and start a disposable PostgreSQL 18
+      - name: Prepare check environment
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           mkdir -p "$TMPDIR"
-          sudo apt-get update
-          sudo apt-get install -y postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y python3-venv postgresql-18
-          sudo install -d -o postgres -g postgres /var/lib/postgresql/setup-check
-          sudo -u postgres /usr/lib/postgresql/18/bin/initdb -D /var/lib/postgresql/setup-check --auth=trust
-          sudo -u postgres /usr/lib/postgresql/18/bin/pg_ctl -D /var/lib/postgresql/setup-check -l /var/lib/postgresql/setup-check/server.log -o '-h 127.0.0.1 -p 5439' -w start
-          createdb -h 127.0.0.1 -p 5439 -U postgres setup_check
+          echo "BILIBI_CHECK_DATABASE_URL=postgresql://postgres:setup_check@127.0.0.1:$POSTGRES_PORT/setup_check" >> "$GITHUB_ENV"
       # An adopted application runs the exact maker tooling recorded in maker.lock;
       # the maker's own checkout runs its scripts. CI never advances the record.
       - name: Install the recorded maker tooling
@@ -120,9 +128,3 @@ jobs:
           name: build-times
           path: build/evidence/*
           if-no-files-found: warn
-      - name: Stop the disposable PostgreSQL cluster
-        if: always()
-        run: |
-          if sudo test -f /var/lib/postgresql/setup-check/postmaster.pid; then
-            sudo -u postgres /usr/lib/postgresql/18/bin/pg_ctl -D /var/lib/postgresql/setup-check -m fast -w stop
-          fi

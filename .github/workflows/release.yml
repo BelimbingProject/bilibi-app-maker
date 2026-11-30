@@ -11,7 +11,7 @@ concurrency:
 jobs:
   guard:
     name: Tag is on the default branch
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.BILIBI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -48,7 +48,7 @@ jobs:
   sign:
     if: github.event_name == 'push'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.BILIBI_RUNNER || 'ubuntu-24.04' }}
     environment: release-signing
     outputs:
       operator_proof: ${{ steps.operator-proof.outputs.operator_proof }}
@@ -97,7 +97,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' &&
           (needs.sign.result == 'success' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.BILIBI_RUNNER || 'ubuntu-24.04' }}
     permissions:
       contents: read
       id-token: write
@@ -119,7 +119,7 @@ jobs:
     if: github.event_name == 'push'
     name: Publish the verified draft
     needs: [sign, attest]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.BILIBI_RUNNER || 'ubuntu-24.04' }}
     environment: release
     permissions:
       contents: write
