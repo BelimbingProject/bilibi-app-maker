@@ -291,6 +291,7 @@ dependencies = [
  "bilibi-notifications",
  "bilibi-party-ids",
  "bilibi-person",
+ "bilibi-picklists",
  "bilibi-principal-directory",
  "bilibi-public",
  "bilibi-queue",
@@ -325,6 +326,7 @@ dependencies = [
  "bilibi-authz",
  "bilibi-company",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-geonames",
  "bilibi-grid",
  "bilibi-locale",
@@ -359,6 +361,7 @@ dependencies = [
  "bilibi-bulk-data",
  "bilibi-company",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -395,6 +398,7 @@ dependencies = [
  "bilibi-company",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-integration",
  "bilibi-locale",
@@ -412,7 +416,6 @@ dependencies = [
  "bilibi-user",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
- "deadpool-postgres",
  "getrandom 0.4.3",
  "inventory",
  "jiff",
@@ -433,6 +436,7 @@ version = "0.2.1"
 dependencies = [
  "bilibi-authz",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-notifications",
  "bilibi-party-ids",
@@ -445,7 +449,6 @@ dependencies = [
  "bilibi-ui",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
- "deadpool-postgres",
  "inventory",
  "jiff",
  "serde",
@@ -467,6 +470,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-integration",
@@ -499,13 +503,16 @@ dependencies = [
  "bilibi-audit",
  "bilibi-authz",
  "bilibi-base",
+ "bilibi-branding",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-party-ids",
  "bilibi-personal-data",
  "bilibi-queue",
  "bilibi-settings",
+ "bilibi-templates",
  "bilibi-tenancy",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
@@ -513,6 +520,7 @@ dependencies = [
  "hmac 0.13.0",
  "inventory",
  "libc",
+ "serde",
  "serde_json",
  "sha2 0.11.1",
  "thiserror",
@@ -530,7 +538,6 @@ dependencies = [
  "bilibi-personal-data",
  "bilibi-tenancy",
  "bytes",
- "deadpool-postgres",
  "inventory",
  "serde",
  "serde_json",
@@ -552,6 +559,7 @@ dependencies = [
  "bilibi-core",
  "bilibi-dashboard",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -623,6 +631,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-tenancy",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
@@ -701,12 +710,14 @@ dependencies = [
 name = "bilibi-branding"
 version = "0.2.1"
 dependencies = [
+ "askama",
  "bilibi-agent-api",
  "bilibi-authz",
  "bilibi-database",
  "bilibi-labels",
  "bilibi-mail",
  "bilibi-media",
+ "bilibi-menu",
  "bilibi-module-registry",
  "bilibi-settings",
  "bilibi-settings-editor",
@@ -730,6 +741,7 @@ dependencies = [
  "bilibi-core",
  "bilibi-custom-fields",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -747,11 +759,11 @@ dependencies = [
  "bilibi-ui",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
- "deadpool-postgres",
  "inventory",
  "jiff",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tokio",
  "tokio-postgres",
 ]
@@ -771,6 +783,7 @@ dependencies = [
  "bilibi-custom-fields",
  "bilibi-dashboard",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-geonames",
  "bilibi-grid",
@@ -821,6 +834,7 @@ dependencies = [
  "bilibi-company",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-menu",
@@ -887,6 +901,7 @@ dependencies = [
  "bilibi-company",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-menu",
@@ -917,6 +932,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-grid",
  "bilibi-labels",
  "bilibi-menu",
@@ -975,6 +991,7 @@ dependencies = [
 name = "bilibi-database"
 version = "0.2.1"
 dependencies = [
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "deadpool-postgres",
  "inventory",
@@ -987,11 +1004,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bilibi-database-pool"
+version = "0.2.1"
+dependencies = [
+ "bilibi-database",
+ "deadpool-postgres",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "bilibi-datetime"
 version = "0.2.1"
 dependencies = [
  "askama",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-locale",
  "bilibi-module-registry",
  "bilibi-party-ids",
@@ -1040,6 +1067,7 @@ dependencies = [
  "bilibi-core",
  "bilibi-custom-fields",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -1124,6 +1152,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-integration",
@@ -1172,6 +1201,8 @@ dependencies = [
 name = "bilibi-installer"
 version = "0.2.1"
 dependencies = [
+ "bilibi-database-pool",
+ "regex-lite",
  "serde_json",
  "tokio",
  "tokio-postgres",
@@ -1189,6 +1220,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -1252,6 +1284,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-settings",
  "bilibi-tenancy",
@@ -1291,6 +1324,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-settings",
  "bilibi-ui",
@@ -1305,6 +1339,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-postgres",
  "url",
  "uuid",
 ]
@@ -1321,6 +1356,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-menu",
@@ -1398,6 +1434,7 @@ dependencies = [
 name = "bilibi-party"
 version = "0.2.1"
 dependencies = [
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-party-ids",
  "inventory",
@@ -1424,6 +1461,7 @@ dependencies = [
  "bilibi-core",
  "bilibi-dashboard",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-menu",
@@ -1435,6 +1473,7 @@ dependencies = [
  "bilibi-ui",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
+ "futures-util",
  "inventory",
  "jiff",
  "serde_json",
@@ -1455,6 +1494,7 @@ dependencies = [
  "bilibi-bulk-data",
  "bilibi-custom-fields",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -1542,6 +1582,7 @@ dependencies = [
  "bilibi-person",
  "bilibi-personal-data",
  "bilibi-privacy",
+ "bilibi-public",
  "bilibi-records",
  "bilibi-settings",
  "bilibi-templates",
@@ -1565,7 +1606,6 @@ dependencies = [
  "bilibi-database",
  "bilibi-module-registry",
  "bilibi-tenancy",
- "deadpool-postgres",
  "futures-util",
  "inventory",
  "serde",
@@ -1599,6 +1639,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -1616,7 +1657,6 @@ dependencies = [
  "bilibi-walkthrough-fixture",
  "bilibi-web",
  "bilibi-workflow",
- "deadpool-postgres",
  "hmac 0.13.0",
  "inventory",
  "jiff",
@@ -1638,6 +1678,7 @@ dependencies = [
  "bilibi-company",
  "bilibi-currency",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -1661,12 +1702,22 @@ dependencies = [
 name = "bilibi-public"
 version = "0.2.1"
 dependencies = [
+ "askama",
+ "bilibi-agent-api",
+ "bilibi-authz",
  "bilibi-database",
+ "bilibi-media",
+ "bilibi-menu",
  "bilibi-module-registry",
  "bilibi-settings",
+ "bilibi-tenancy",
  "bilibi-ui",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
  "inventory",
  "serde_json",
+ "sha2 0.11.1",
+ "tokio-postgres",
  "url",
 ]
 
@@ -1679,6 +1730,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-tenancy",
  "bilibi-walkthrough-fixture",
@@ -1756,6 +1808,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-menu",
@@ -1781,6 +1834,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-menu",
@@ -1874,6 +1928,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "bilibi-party-ids",
  "bilibi-tenancy",
@@ -1916,6 +1971,7 @@ dependencies = [
  "bilibi-authz",
  "bilibi-custom-fields",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-grid",
  "bilibi-labels",
  "bilibi-module-registry",
@@ -1939,12 +1995,14 @@ dependencies = [
  "bilibi-audit",
  "bilibi-authz",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-integration",
  "bilibi-locale",
  "bilibi-menu",
  "bilibi-module-registry",
  "bilibi-notifications",
+ "bilibi-schedule",
  "bilibi-settings",
  "bilibi-step-up",
  "bilibi-system",
@@ -1997,7 +2055,6 @@ dependencies = [
  "bilibi-step-up",
  "bilibi-tenancy",
  "bilibi-ui",
- "deadpool-postgres",
  "inventory",
  "libc",
  "serde_json",
@@ -2017,6 +2074,7 @@ dependencies = [
  "bilibi-company",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -2042,21 +2100,34 @@ dependencies = [
 name = "bilibi-templates"
 version = "0.2.1"
 dependencies = [
+ "askama",
+ "base64 0.23.1",
  "bilibi-agent-api",
+ "bilibi-artifacts",
  "bilibi-authz",
+ "bilibi-branding",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-labels",
+ "bilibi-menu",
  "bilibi-module-registry",
  "bilibi-party-ids",
+ "bilibi-queue",
+ "bilibi-schedule",
  "bilibi-settings",
  "bilibi-tenancy",
+ "bilibi-ui",
  "icu_locale",
  "inventory",
  "jiff",
+ "qrcode",
+ "rust_decimal",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tokio-postgres",
+ "url",
 ]
 
 [[package]]
@@ -2083,6 +2154,7 @@ dependencies = [
  "bilibi-authz",
  "bilibi-company",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-grid",
  "bilibi-locale",
@@ -2094,6 +2166,7 @@ dependencies = [
  "bilibi-system",
  "bilibi-tenancy",
  "bilibi-ui",
+ "bilibi-user",
  "bilibi-walkthrough-fixture",
  "bilibi-web",
  "inventory",
@@ -2129,6 +2202,7 @@ name = "bilibi-ui"
 version = "0.2.1"
 dependencies = [
  "askama",
+ "bilibi-database",
  "bilibi-module-registry",
  "inventory",
  "jiff",
@@ -2157,6 +2231,7 @@ dependencies = [
  "bilibi-core",
  "bilibi-dashboard",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-events",
  "bilibi-grid",
@@ -2230,9 +2305,11 @@ version = "0.2.1"
 dependencies = [
  "bilibi-authz",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-module-registry",
  "inventory",
  "tokio",
+ "tokio-postgres",
 ]
 
 [[package]]
@@ -2286,6 +2363,7 @@ dependencies = [
  "bilibi-company",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-domains",
  "bilibi-extensions",
  "bilibi-geonames",
@@ -2337,6 +2415,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-events",
  "bilibi-geonames",
@@ -2369,6 +2448,7 @@ dependencies = [
  "bilibi-base",
  "bilibi-core",
  "bilibi-database",
+ "bilibi-database-pool",
  "bilibi-datetime",
  "bilibi-locale",
  "bilibi-module-registry",
@@ -4714,6 +4794,12 @@ checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
  "bitflags 2.13.2",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "relative-path"

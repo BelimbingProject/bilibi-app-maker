@@ -12,6 +12,8 @@ On the target Bilibi instance, open **Software → Releases**, upload that archi
 
 GitHub's automatic **Source code** archives are not installable releases. The separate `bilibi-installer-x86_64-unknown-linux-gnu` and `bilibi-server-tools.tar.gz` assets are for initial server setup or deliberate administrator upgrades. Verify each one with the proof policy pinned on the server: either GitHub provenance for the application repository, workflow and exact setup tag, or its operator `.proof.json` and trusted public key. The Platform server-installation reference gives the complete commands. Ordinary application installs do not update the shared installer.
 
+When moving an existing instance to a release that starts the installer on demand, use the verified server tools and installer from that release. Rerun [`install-server.sh installer`](https://github.com/BelimbingProject/bilibi/blob/main/docs/server-install.md#the-installer-service) for each instance. This enables the service that starts the installer when an update is queued.
+
 **A release over 64 MiB cannot be uploaded.** The build says so when it packages one, and `./bilibi release` then prints the GitHub steps instead: on **Software → Releases** choose **Refresh**, then **Review** on the release, and the server downloads it from GitHub. `install-server.sh release` on the server takes a file of any size.
 
 ## A private application repository
