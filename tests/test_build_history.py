@@ -71,6 +71,23 @@ class BuildHistoryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 9)
         self.assertIn(b"continuing", result.stderr)
 
+    def test_cpu_clock_only_samples_available_cpus_and_leaves_unknowns_null(self):
+        fields = [
+            {"processor": "0", "cpu MHz": "2100.25"},
+            {"processor": "1", "cpu MHz": "3400"},
+            {"processor": "2", "cpu MHz": "2700"},
+            {"processor": "3", "cpu MHz": "unavailable"},
+        ]
+        def read(path):
+            return {"cpu0": "4400000\n", "cpu1": "5000000",
+                    "cpu2": "4200000"}.get(Path(path).parts[-3], "")
+        clocks = build_history.clock_mhz(fields, {0, 2, 3}, read)
+        self.assertEqual(clocks["observed_start_mhz"],
+                         {"min": 2100.25, "median": 2400.125, "max": 2700, "samples": 2})
+        self.assertEqual(clocks["reported_max_mhz"], {"min": 4200, "max": 4400, "samples": 2})
+        self.assertEqual(build_history.clock_mhz([], None, lambda path: ""),
+                         {"observed_start_mhz": None, "reported_max_mhz": None})
+
     def test_opt_out_and_no_implicit_creation(self):
         result = self.run_command(*self.cmd("run", "check", sys.executable, "-c", "pass"),
                                   env={**self.env, build_history.DB_PATH: "off"})

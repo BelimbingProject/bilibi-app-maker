@@ -148,9 +148,9 @@ CI warns about a Rust file over 800 lines that is new or got longer in your pull
 stage timings, exit codes, recorded source commits and configuration digests.
 App Maker writes this history to `.local/build-history.sqlite3` in the
 application checkout. It records the CPU and memory visible to the build,
-Linux affinity and cgroup limits when available, and CPU time and peak RSS
+Linux affinity and cgroup limits, start-of-build CPU clock snapshots and\nhardware-reported maximum clocks when available, and CPU time and peak RSS
 reported for each measured child command. Peak RSS is not total concurrent
-build memory. Filesystem free space is a snapshot, not attributed build I/O.
+build memory. CPU clock snapshots are not averages under load. Filesystem free space is a snapshot, not attributed build I/O.
 A run with no final status may still be running or may have been interrupted.
 
 The history stores no command arguments, source repository URLs, connection

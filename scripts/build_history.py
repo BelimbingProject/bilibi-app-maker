@@ -9,6 +9,7 @@ import re
 import resource
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import time
@@ -55,6 +56,31 @@ def free_bytes(root):
         return None
 
 
+def clock_mhz(fields, allowed_cpus, read=read_text):
+    """Measure visible CPU clocks at the start, not time spent at each clock."""
+    eligible = set()
+    observed = []
+    for row in fields:
+        cpu = integer(row.get("processor", ""))
+        if cpu is None or (allowed_cpus is not None and cpu not in allowed_cpus):
+            continue
+        eligible.add(cpu)
+        mhz = row.get("cpu MHz", "")
+        if re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,9})?", mhz) and float(mhz) > 0:
+            observed.append(float(mhz))
+    maximum = []
+    for cpu in sorted(allowed_cpus if allowed_cpus is not None else eligible):
+        value = integer(read(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq").strip())
+        if value:
+            maximum.append(value / 1000)
+    return {
+        "observed_start_mhz": ({"min": min(observed), "median": statistics.median(observed),
+                                "max": max(observed), "samples": len(observed)} if observed else None),
+        "reported_max_mhz": ({"min": min(maximum), "max": max(maximum),
+                              "samples": len(maximum)} if maximum else None),
+    }
+
+
 def metadata(root):
     root = Path(root)
     files = {}
@@ -89,7 +115,7 @@ def metadata(root):
     quota = read_text(cgroup / "cpu.max").split()
     limit = read_text(cgroup / "memory.max").strip()
     try:
-        affinity = len(os.sched_getaffinity(0))
+        affinity = os.sched_getaffinity(0)
     except (AttributeError, OSError):
         affinity = None
     job = os.environ.get("BILIBI_JOB_ID", "")
@@ -98,7 +124,8 @@ def metadata(root):
         "cpu_model": next((row["model name"] for row in fields if "model name" in row), None),
         "physical_cores_visible": len(topology) or None,
         "logical_cpus_visible": os.cpu_count(),
-        "affinity_cpus": affinity,
+        "affinity_cpus": len(affinity) if affinity is not None else None,
+        "cpu_clock": clock_mhz(fields, affinity),
         "cgroup_cpu_max": quota if len(quota) == 2 else None,
         "memory_visible_bytes": int(memory[1]) * 1024 if memory else None,
         "cgroup_memory_max_bytes": integer(limit),
