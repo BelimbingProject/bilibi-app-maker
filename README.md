@@ -141,3 +141,22 @@ CI warns about a Rust file over 800 lines that is new or got longer in your pull
 - Run `python3 scripts/file-length-ratchet.py` to see the list locally; it compares your branch with `origin/main`.
 - Files under `fixtures/`, `examples/`, `migrations/` and `generated/` are skipped.
 - CI runs it as `.github/workflows/file-length.yml`; editing the body re-runs it. The same script is copied unchanged from the Bilibi Platform into every Bilibi repository.
+
+### Local build history
+
+`./bilibi builds` lists recent build and check attempts; add `--json` to compare
+stage timings, exit codes, recorded source commits and configuration digests.
+App Maker writes this history to `.local/build-history.sqlite3` in the
+application checkout. It records the CPU and memory visible to the build,
+Linux affinity and cgroup limits, start-of-build CPU clock snapshots and\nhardware-reported maximum clocks when available, and CPU time and peak RSS
+reported for each measured child command. Peak RSS is not total concurrent
+build memory. CPU clock snapshots are not averages under load. Filesystem free space is a snapshot, not attributed build I/O.
+A run with no final status may still be running or may have been interrupted.
+
+The history stores no command arguments, source repository URLs, connection
+strings or log text. Rust error codes and Clippy lint names are recorded
+when reported in compiler stderr; other failures keep their stage and exit code.
+History does not replace signed release records. Set
+`BILIBI_BUILD_HISTORY=off` to disable it, or point that variable at a local
+database file to keep history across disposable checkouts. Do not use a
+shared-network filesystem. Collection failures do not change a build outcome.

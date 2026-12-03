@@ -2,6 +2,12 @@
 # The combined Domain gates, restoring the committed recipe without resolving it.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd -P)
+app_root=${BILIBI_TOOL_APPLICATION_ROOT:-$root}
+history="$root/scripts/build_history.py"
+if [[ -z ${BILIBI_HISTORY_RUN_ID:-} && ${1:-} != --history-child ]]; then
+    exec python3 "$history" "$app_root" run check -- "$0" --history-child
+fi
+stage() { python3 "$history" "$app_root" stage "$@"; }
 # The development database is never an implicit check target.
 : "${BILIBI_CHECK_DATABASE_URL:?Set BILIBI_CHECK_DATABASE_URL to a separate empty disposable PostgreSQL 18 database}"
 python3 - <<'CHECK_DATABASE'
@@ -39,12 +45,11 @@ export DATABASE_URL=$BILIBI_CHECK_DATABASE_URL
 [[ $(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND c.relkind IN ('r','p','v','m','f')") == 0 ]] || {
     echo 'Check requires an empty disposable database; this database already contains tables or views.' >&2; exit 1;
 }
-app_root=${BILIBI_TOOL_APPLICATION_ROOT:-$root}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-${BILIBI_BUILD_DIR:-$app_root/build}/target}
 target=x86_64-unknown-linux-gnu
-python3 "$root/scripts/recipe.py" restore
+stage restore python3 "$root/scripts/recipe.py" restore
 cd "${BILIBI_SOURCE_DIR:-$app_root/sources}/platform"
-npm ci --prefix apps/base/ui/assets --no-audit --no-fund
+stage install-assets npm ci --prefix apps/base/ui/assets --no-audit --no-fund
 # Older saved Platform pins retain the original parity check. The checked-output
 # interface was introduced by Platform #1104. A failed parity check is fatal.
 unset BILIBI_DEV_CSS
@@ -52,21 +57,21 @@ if git merge-base --is-ancestor 99080113b1633c24d13b200419a13368ae04bc56 HEAD 2>
     css_dir="$CARGO_TARGET_DIR/bilibi-assets"
     mkdir -p "$css_dir"
     css="$(cd "$css_dir" && pwd -P)/app.css"
-    ./scripts/build-assets.sh --check --output "$css"
+    stage css-parity ./scripts/build-assets.sh --check --output "$css"
     export BILIBI_DEV_CSS="$css"
 else
-    ./scripts/build-assets.sh --check
+    stage css-parity ./scripts/build-assets.sh --check
 fi
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --target "$target" --locked -- -D warnings
-cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked
-python3 "$root/scripts/native_builder.py" --verify-binaries
-python3 "$root/scripts/recipe.py" verify
+stage format cargo fmt --all -- --check
+stage clippy cargo clippy --workspace --all-targets --target "$target" --locked -- -D warnings
+stage compile-release cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked
+stage verify-binaries python3 "$root/scripts/native_builder.py" --verify-binaries
+stage verify-composition python3 "$root/scripts/recipe.py" verify
 app="$CARGO_TARGET_DIR/$target/release/bilibi-web"
 python3 "$root/scripts/recipe.py" status --binary "$app"
-"$app" migrate
+stage migrate "$app" migrate
 # This disposable boot uses HTTP loopback, so install it explicitly as Dev.
-BILIBI_ENV=development "$app" seed-production
+BILIBI_ENV=development stage seed "$app" seed-production
 port=${SETUP_CI_PORT:-38971}
 BIND_ADDR="127.0.0.1:$port" APP_ORIGIN="http://127.0.0.1:$port" "$app" run &
 server=$!
@@ -75,7 +80,7 @@ for _ in $(seq 1 60); do
     kill -0 "$server" 2>/dev/null || { echo 'App exited during boot' >&2; exit 1; }
     status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" || true)
     if [[ $status =~ ^(200|30[1-8])$ ]]; then
-        python3 "$root/scripts/native_builder.py" --record-build
+        stage record-build python3 "$root/scripts/native_builder.py" --record-build
         echo "GET / answered $status"
         exit 0
     fi
