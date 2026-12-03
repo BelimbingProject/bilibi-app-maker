@@ -1077,7 +1077,7 @@ def show_logs(identity, lines):
 
 
 COMMANDS = ('help', 'start', 'stop', 'choose', 'update', 'upgrade', 'own', 'add', 'status', 'setup', 'pin', 'check',
-            'release', 'connect-private-sources', 'connect-servers', 'logs', 'jobs', 'insight', 'mcp')
+            'release', 'connect-private-sources', 'connect-servers', 'logs', 'jobs', 'builds', 'insight', 'mcp')
 
 
 # Commands that can run for more than about ten seconds say how long they took.
@@ -1122,7 +1122,7 @@ def main():
                         'release --tag again publishes it')
     parser.add_argument('--preview', action='store_true', help='show what the command would do and change nothing')
     parser.add_argument('--background', action='store_true', help='start: run as a background job')
-    parser.add_argument('--json', action='store_true', help='status, jobs, insight: print data for a program')
+    parser.add_argument('--json', action='store_true', help='status, jobs, builds, insight: print data for a program')
     parser.add_argument('--lines', type=int, default=200, help='logs: how many lines to show (default 200)')
     parser.add_argument('--server', action='append', help='connect-servers: user@host[:/path/to/install-server.sh]; '
                         'repeat for each server')
@@ -1135,8 +1135,8 @@ def main():
         parser.error('--draft is only for ./bilibi release')
     if args.background and args.command != 'start':
         parser.error('--background is only for ./bilibi start')
-    if args.json and args.command not in ('status', 'jobs', 'insight'):
-        parser.error('--json is only for ./bilibi status, jobs and insight')
+    if args.json and args.command not in ('status', 'jobs', 'builds', 'insight'):
+        parser.error('--json is only for ./bilibi status, jobs, builds and insight')
     if args.preview and args.command not in previews.OPERATIONS:
         parser.error('--preview is for: ' + ', '.join(name for name in previews.OPERATIONS if name in COMMANDS))
     if args.command == 'release' and args.yes and args.tag is None:
@@ -1212,6 +1212,7 @@ def main():
               '  <command> --preview\n'
               '                Show what start, stop, add, update, pin, check, release or\n'
               '                upgrade would do, and change nothing.\n'
+              '  builds [--json]  Show local build runs and stage timings.\n'
               '  start --background, jobs, insight\n'
               '                Run in the background, list background jobs, and show the\n'
               '                run\'s processor, memory, disk and database use.\n'
@@ -1234,6 +1235,10 @@ def main():
     if args.command == 'mcp':
         import mcp_server
         mcp_server.serve(sys.modules[__name__])
+        return
+    if args.command == 'builds':
+        import build_history
+        build_history.show(ROOT, args.json)
         return
     if args.command == 'jobs':
         show_jobs(args.json)
