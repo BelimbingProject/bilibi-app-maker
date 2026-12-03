@@ -45,7 +45,18 @@ target=x86_64-unknown-linux-gnu
 python3 "$root/scripts/recipe.py" restore
 cd "${BILIBI_SOURCE_DIR:-$app_root/sources}/platform"
 npm ci --prefix apps/base/ui/assets --no-audit --no-fund
-./scripts/build-assets.sh --check
+# Older saved Platform pins retain the original parity check. The checked-output
+# interface was introduced by Platform #1104. A failed parity check is fatal.
+unset BILIBI_DEV_CSS
+if git merge-base --is-ancestor 99080113b1633c24d13b200419a13368ae04bc56 HEAD 2>/dev/null; then
+    css_dir="$CARGO_TARGET_DIR/bilibi-assets"
+    mkdir -p "$css_dir"
+    css="$(cd "$css_dir" && pwd -P)/app.css"
+    ./scripts/build-assets.sh --check --output "$css"
+    export BILIBI_DEV_CSS="$css"
+else
+    ./scripts/build-assets.sh --check
+fi
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --target "$target" --locked -- -D warnings
 cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked
