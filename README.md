@@ -160,3 +160,10 @@ History does not replace signed release records. Set
 `BILIBI_BUILD_HISTORY=off` to disable it, or point that variable at a local
 database file to keep history across disposable checkouts. Do not use a
 shared-network filesystem. Collection failures do not change a build outcome.
+
+## Rerunning failed PR jobs
+
+The author of an open pull request can comment `/rerun-failed RUN_ID`, replacing
+`RUN_ID` with the number in the failed workflow run's URL. The run must be a
+pull-request workflow for the PR's current head; GitHub limits reruns to 30 days.
+The command reruns the failed jobs and their dependent jobs.
