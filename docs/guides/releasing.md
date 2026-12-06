@@ -134,7 +134,7 @@ Install it on each server, Staging first, then Production:
 
 The application version belongs to your repository. It is separate from the Platform and Domain versions. Release never selects or commits source versions, and **never moves a published tag or replaces a published asset.**
 
-A `app-vX.Y.Z-test` version runs the same build and checks, but stays a draft. Release prints how to delete the draft and its tag after testing.
+An `app-vX.Y.Z-test` version runs the same build and checks, but stays a draft. Release prints how to delete the draft and its tag after testing.
 
 ### What happens on GitHub
 
