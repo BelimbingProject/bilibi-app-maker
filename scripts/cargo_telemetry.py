@@ -10,8 +10,10 @@ DEFAULT_KEEP_REPORTS = 20
 DEFAULT_MAX_REPORT_BYTES = 256 * 1024 * 1024
 
 RUST_ERROR = re.compile(rb"error\[(E[0-9]{4})\]")
-CLIPPY_DOC = re.compile(rb"rust-clippy/(?:master|stable)/index\.html#([a-z_][a-z0-9_]{0,79})(?=[^a-z0-9_])")
-CLIPPY_LINT = re.compile(rb"\bclippy::([a-z_][a-z0-9_]{0,79})\b")
+CLIPPY_DOC = re.compile(
+    rb"rust-clippy/(?:master|stable|rust-[0-9]+\.[0-9]+(?:\.[0-9]+)?)/index\.html#([a-z_][a-z0-9_]{0,79})(?=[^a-z0-9_])"
+)
+CLIPPY_LINT = re.compile(rb"\bclippy::([a-z_][a-z0-9_-]{0,79})(?<![_-])(?![a-z0-9_-])")
 
 FINGERPRINT_LINE = re.compile(
     r"^\s*\d+\.\d+s\s+(?:INFO|DEBUG|TRACE|WARN|ERROR)\s+.*?\bcargo::(?:core::)?compiler::fingerprint:\s*(.*)$"
@@ -31,7 +33,10 @@ def diagnostic_codes(chunk, found):
         for match in pattern.finditer(chunk):
             if len(found) >= 32:
                 return
-            found.add(prefix + match[1].decode("ascii"))
+            code = match[1].decode("ascii")
+            if prefix:
+                code = code.replace("-", "_")
+            found.add(prefix + code)
 
 
 def classify_diagnostics(codes, stage_name, exit_code):

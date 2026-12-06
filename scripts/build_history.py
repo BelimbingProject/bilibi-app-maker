@@ -321,7 +321,6 @@ def _input_provenance(root):
 def metadata(root, kind=None, include_evidence=False):
     root = Path(root)
     provenance = _input_provenance(root)
-    sources = provenance["source_commits"]
 
     cpu = read_text("/proc/cpuinfo")
     fields = [dict(line.split(":", 1) for line in section.splitlines() if ":" in line)

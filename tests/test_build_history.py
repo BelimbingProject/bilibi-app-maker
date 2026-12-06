@@ -119,13 +119,15 @@ class BuildHistoryTest(unittest.TestCase):
         self.run_command(*self.cmd("run", "check", *clippy_rust))
 
         clippy_lint = self.cmd("stage", "clippy", sys.executable, "-c", child,
-                               "error: redundant return\n#[deny(clippy::needless_return)]")
+                               "https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_return\n"
+                               "  = note: `-D clippy::needless-return` implied by `-D warnings`")
         self.run_command(*self.cmd("run", "check", *clippy_lint))
 
         lint_row, rust_row, both_row = self.rows()
         self.assertEqual(both_row["stages"][0]["diagnostic_codes"], ["E0308", "clippy::needless_return"])
         self.assertEqual(both_row["stages"][0]["failure_kind"], "rust_error_and_clippy_lint")
         self.assertEqual(rust_row["stages"][0]["failure_kind"], "rust_error")
+        self.assertEqual(lint_row["stages"][0]["diagnostic_codes"], ["clippy::needless_return"])
         self.assertEqual(lint_row["stages"][0]["failure_kind"], "clippy_lint")
         self.assertNotIn("PRIVATE_VALUE", json.dumps(both_row))
 
