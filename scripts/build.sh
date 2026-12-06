@@ -15,7 +15,7 @@ stage restore python3 "$root/scripts/recipe.py" restore
 cd "$platform"
 stage install-assets npm ci --prefix apps/base/ui/assets --no-audit --no-fund
 stage css-parity ./scripts/build-assets.sh --check
-stage compile-release cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked
+stage compile-release cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked --timings
 stage verify-binaries python3 "$root/scripts/native_builder.py" --verify-binaries
 stage verify-composition python3 "$root/scripts/recipe.py" verify
 stage record-build python3 "$root/scripts/native_builder.py" --record-build

@@ -266,6 +266,23 @@ class BuildRecordTest(BuildFixture):
             self.assertNotIn('check,build', result.stdout + result.stderr)
         self.assertFalse((self.app / '.local/successful-check').exists())
 
+    def test_check_records_stages_and_builds_cli_compares_runs(self):
+        self.command('check')
+        self.move(self.domain)
+        self.command('check', '--yes')
+        runs = json.loads(self.command('builds', '--json'))
+        self.assertEqual(len(runs), 2)
+        second, first = runs
+        self.assertIn('materialize', [s['name'] for s in first['stages']])
+        self.assertIn('record-candidate', [s['name'] for s in second['stages']])
+        single = json.loads(self.command('builds', second['id'][:12], '--json'))
+        self.assertEqual(single['id'], second['id'])
+        diff = json.loads(self.command('builds', '--compare', first['id'][:12], second['id'][:12], '--json'))
+        self.assertFalse(diff['sources']['same_inputs'])
+        self.assertTrue(diff['sources']['commits']['domains/finance']['changed'])
+        text_diff = self.command('builds', '--compare', first['id'][:12], second['id'][:12])
+        self.assertIn('Inputs: changed', text_diff)
+
 
 if __name__ == '__main__':
     unittest.main()

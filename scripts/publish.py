@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import subprocess
 
+import build_history
+
 ROOT = Path(os.environ.get('BILIBI_TOOL_APPLICATION_ROOT', Path(__file__).resolve().parent.parent)).resolve()
 
 
@@ -160,31 +162,36 @@ def release(command, tag, repository, folder=None, root=ROOT):
     """draft creates the verified draft; publish makes the verified draft final and immutable."""
     folder = folder or root / 'dist'
     validate_tag(tag)
-    expected, _, commit = verify_download(folder, tag, repository, root)
-    if command == 'draft':
-        # No --clobber and no reuse: a rerun must not replace an existing asset.
-        print(gh('release', 'create', tag, '--repo', repository, '--verify-tag', '--draft',
-                 '--title', tag, '--notes',
-                 f'Built from {commit}. Verify SHA256SUMS and recipe.json. Install the bilibi-setup archive through Software upload. '
-                 'The installer and server tools are separate bootstrap assets. Checksums are not signatures.',
-                 *map(str, sorted(folder.iterdir()))))
-    found = find_release(repository, tag)
-    if not found['draft']:
-        raise ValueError('This release is already published; never replace its tag or assets')
-    verify_assets(found, expected)
-    if command == 'publish':
-        if tag.endswith('-test'):
-            raise ValueError('Test releases stay drafts so their tag and release can be deleted')
-        # This runs with the owner's gh-axi session, never a build/publish secret.
-        if not api(f'/repos/{repository}/immutable-releases')['enabled']:
-            raise ValueError('Enable release immutability in repository Settings before publishing')
-        print(gh('release', 'edit', tag, '--repo', repository, '--draft=false'))
-        published = find_release(repository, tag)
-        if published['draft'] or not published.get('immutable'):
-            raise ValueError('GitHub did not report an immutable published release')
-        verify_assets(published, expected)
-    print(f'Verified {len(expected)} asset digests for {found["html_url"]}')
-    return expected
+    with build_history.stage_context(
+        root, command, dist_dir=folder,
+        outcome_phase='deployment' if command == 'publish' else 'draft',
+        release_tag=tag,
+    ):
+        expected, _, commit = verify_download(folder, tag, repository, root)
+        if command == 'draft':
+            # No --clobber and no reuse: a rerun must not replace an existing asset.
+            print(gh('release', 'create', tag, '--repo', repository, '--verify-tag', '--draft',
+                     '--title', tag, '--notes',
+                     f'Built from {commit}. Verify SHA256SUMS and recipe.json. Install the bilibi-setup archive through Software upload. '
+                     'The installer and server tools are separate bootstrap assets. Checksums are not signatures.',
+                     *map(str, sorted(folder.iterdir()))))
+        found = find_release(repository, tag)
+        if not found['draft']:
+            raise ValueError('This release is already published; never replace its tag or assets')
+        verify_assets(found, expected)
+        if command == 'publish':
+            if tag.endswith('-test'):
+                raise ValueError('Test releases stay drafts so their tag and release can be deleted')
+            # This runs with the owner's gh-axi session, never a build/publish secret.
+            if not api(f'/repos/{repository}/immutable-releases')['enabled']:
+                raise ValueError('Enable release immutability in repository Settings before publishing')
+            print(gh('release', 'edit', tag, '--repo', repository, '--draft=false'))
+            published = find_release(repository, tag)
+            if published['draft'] or not published.get('immutable'):
+                raise ValueError('GitHub did not report an immutable published release')
+            verify_assets(published, expected)
+        print(f'Verified {len(expected)} asset digests for {found["html_url"]}')
+        return expected
 
 
 def main():
