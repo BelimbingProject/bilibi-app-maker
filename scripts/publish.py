@@ -74,8 +74,8 @@ def verify_assets(release, expected):
 
 
 def validate_tag(tag):
-    if not re.fullmatch(r'setup-v\d+\.\d+\.\d+(?:-test)?', tag):
-        raise ValueError('Use setup-vX.Y.Z or setup-vX.Y.Z-test for the release tag.')
+    if not re.fullmatch(r'app-v\d+\.\d+\.\d+(?:-test)?', tag):
+        raise ValueError('Use app-vX.Y.Z or app-vX.Y.Z-test for the release tag.')
 
 
 def check_new_tag(tag, root):
@@ -120,7 +120,7 @@ def start_release(tag, root):
         subprocess.run(['git', 'tag', '-d', tag], cwd=root, check=True)
         raise ValueError(f'{tag} was not published to origin. Check your connection and Git access, '
                          'then run the release command again.')
-    print(f'Pushed {tag} to origin. GitHub now builds it with the Release setup workflow.', flush=True)
+    print(f'Pushed {tag} to origin. GitHub now builds it with the Release application workflow.', flush=True)
 
 
 def installable_assets(tag, target):
@@ -172,7 +172,7 @@ def release(command, tag, repository, folder=None, root=ROOT):
             # No --clobber and no reuse: a rerun must not replace an existing asset.
             print(gh('release', 'create', tag, '--repo', repository, '--verify-tag', '--draft',
                      '--title', tag, '--notes',
-                     f'Built from {commit}. Verify SHA256SUMS and recipe.json. Install the bilibi-setup archive through Software upload. '
+                     f'Built from {commit}. Verify SHA256SUMS and recipe.json. Install the application archive through Software upload. '
                      'The installer and server tools are separate bootstrap assets. Checksums are not signatures.',
                      *map(str, sorted(folder.iterdir()))))
         found = find_release(repository, tag)

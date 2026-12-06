@@ -42,8 +42,8 @@ def main():
     parser.add_argument('--tag', required=True)
     parser.add_argument('--repository', required=True)
     args = parser.parse_args()
-    if not re.fullmatch(r'setup-v\d+\.\d+\.\d+(?:-test)?', args.tag):
-        parser.error('Tag must be setup-vX.Y.Z or setup-vX.Y.Z-test')
+    if not re.fullmatch(r'app-v\d+\.\d+\.\d+(?:-test)?', args.tag):
+        parser.error('Tag must be app-vX.Y.Z or app-vX.Y.Z-test')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository):
         parser.error('Repository must be owner/name')
     with build_history.stage_context(recipe.ROOT, 'package', dist_dir=recipe.ROOT / 'dist',
@@ -72,7 +72,7 @@ def _package(args):
     status = recipe.checked_status(binary)
     commit = recipe.run('git', 'rev-parse', 'HEAD', cwd=recipe.ROOT, capture=True).strip()
     if recipe.run('git', 'rev-list', '-1', args.tag, cwd=recipe.ROOT, capture=True).strip() != commit:
-        raise ValueError('The setup tag must name the checked-out recipe commit')
+        raise ValueError('The application tag must name the checked-out recipe commit')
     epoch = int(recipe.run('git', 'show', '-s', '--format=%ct', 'HEAD', cwd=recipe.ROOT, capture=True))
     tag_date = recipe.run('git', 'for-each-ref', '--format=%(taggerdate:iso-strict)',
                           f'refs/tags/{args.tag}', cwd=recipe.ROOT, capture=True).strip()

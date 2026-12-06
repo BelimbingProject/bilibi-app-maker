@@ -9,12 +9,12 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-TAG = 'setup-v1.2.3'
+TAG = 'app-v1.2.3'
 REPOSITORY = 'acme/shop'
 WORKFLOW = 'acme/shop/.github/workflows/release.yml'
 TARGET = 'x86_64-unknown-linux-gnu'
 ASSETS = {
-    'bilibi-setup-v1.2.3-x86_64-unknown-linux-gnu.tar.gz': ('setup', TARGET),
+    'bilibi-app-v1.2.3-x86_64-unknown-linux-gnu.tar.gz': ('setup', TARGET),
     'bilibi-installer-x86_64-unknown-linux-gnu': ('installer', TARGET),
     'bilibi-server-tools.tar.gz': ('server-tools', 'server-tools'),
 }
@@ -69,7 +69,7 @@ class SignReleaseTest(unittest.TestCase):
         subprocess.run([
             'python3', str(self.signer), 'make-trust', '--kind', 'operator',
             '--repository', REPOSITORY, '--repository-id', '123456789', '--workflow', WORKFLOW,
-            '--minimum-tag', 'setup-v1.0.0', '--changed-by', 'test', '--public-key', str(public_key),
+            '--minimum-tag', 'app-v1.0.0', '--changed-by', 'test', '--public-key', str(public_key),
             '--output', str(trust),
         ], capture_output=True, check=True)
         signed = self.sign(key)

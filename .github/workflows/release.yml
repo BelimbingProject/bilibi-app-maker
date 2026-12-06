@@ -1,8 +1,8 @@
-name: Release setup
+name: Release application
 on:
   workflow_dispatch:
   push:
-    tags: ['setup-v*']
+    tags: ['app-v*']
 permissions:
   contents: read
 concurrency:
@@ -27,8 +27,8 @@ jobs:
             echo 'Validate this branch without publishing a release.'
             exit 0
           fi
-          [[ "$RELEASE_TAG" =~ ^setup-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo 'Release tags must be setup-vX.Y.Z.' >&2
+          [[ "$RELEASE_TAG" =~ ^app-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo 'Release tags must be app-vX.Y.Z.' >&2
             exit 1
           }
           git fetch --no-tags origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
@@ -41,7 +41,7 @@ jobs:
     needs: guard
     uses: ./.github/workflows/check.yml
     with:
-      release_tag: ${{ github.event_name == 'workflow_dispatch' && 'setup-v0.0.0-test' || github.ref_name }}
+      release_tag: ${{ github.event_name == 'workflow_dispatch' && 'app-v0.0.0-test' || github.ref_name }}
     secrets:
       SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
       SOURCE_APP_PRIVATE_KEY: ${{ secrets.SOURCE_APP_PRIVATE_KEY }}
@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: setup-release
+          name: app-release
           path: dist
       - name: Add operator release proofs when configured
         id: operator-proof
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: steps.operator-proof.outputs.operator_proof == 'true'
         with:
-          name: setup-release-signed
+          name: app-release-signed
           path: dist/*
           if-no-files-found: error
           retention-days: 7
@@ -107,7 +107,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ needs.sign.outputs.operator_proof == 'true' && 'setup-release-signed' || 'setup-release' }}
+          name: ${{ needs.sign.outputs.operator_proof == 'true' && 'app-release-signed' || 'app-release' }}
           path: dist
       - name: Create GitHub build provenance
         id: provenance
@@ -141,7 +141,7 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/github-tools" --no-audit --no-fund --ignore-scripts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ needs.sign.outputs.operator_proof == 'true' && 'setup-release-signed' || 'setup-release' }}
+          name: ${{ needs.sign.outputs.operator_proof == 'true' && 'app-release-signed' || 'app-release' }}
           path: dist
       - name: Require an available release proof
         env:
@@ -149,7 +149,7 @@ jobs:
           OPERATOR_PROOF_AVAILABLE: ${{ needs.sign.outputs.operator_proof }}
         run: |
           if [[ "$GITHUB_ATTESTATION_AVAILABLE" != true && "$OPERATOR_PROOF_AVAILABLE" != true ]]; then
-            echo 'Release setup needs either GitHub build provenance or BILIBI_RELEASE_SIGNING_KEY.' >&2
+            echo 'Release application needs either GitHub build provenance or BILIBI_RELEASE_SIGNING_KEY.' >&2
             exit 1
           fi
       - name: Create draft and verify every GitHub asset digest

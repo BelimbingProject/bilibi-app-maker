@@ -240,8 +240,8 @@ class FeatureTest(McpFixture):
         self.assertEqual(state['unsaved'], ['extra'])
         self.assertIn('a release would leave it out', state['next_steps'][0])
         # An unsaved mount stops a release with the next step, rather than releasing without it.
-        self.assertIn('extra is added here but not in the saved versions', client.ok('preview', operation='release', tag='setup-v1.0.0')['cannot_run_yet'])
-        self.assertIn('so a release would leave it out', self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False))
+        self.assertIn('extra is added here but not in the saved versions', client.ok('preview', operation='release', tag='app-v1.0.0')['cannot_run_yet'])
+        self.assertIn('so a release would leave it out', self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False))
 
         preview, job = client.apply('pin')
         self.assertIn(f'Save extra: not included -> {self.extension[:7]} from {EXTENSION_URL}.', preview['actions'])

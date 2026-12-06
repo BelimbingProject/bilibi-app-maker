@@ -40,21 +40,33 @@ export BILIBI_CHECK_DATABASE_URL=postgresql://YOUR-USER@127.0.0.1:5432/EMPTY-DIS
 
 `BILIBI_SOURCE_DIR` overrides the source directory; `BILIBI_BUILD_DIR` still overrides outputs and caches. `CARGO_TARGET_DIR` overrides Cargo output. Use absolute paths outside editable sources for outputs. The native builder uses these paths directly. Record candidates use a separate checkout beside the build directory and share tools and compiler caches. Your editable sources stay untouched.
 
-## Release your setup
+## Release your application
 
 **Build in development or GitHub Actions; servers install the finished release.**
+
+### Three version lines
+
+An application uses three separate version lines, each belonging to its own repository:
+
+| Line | Repository | Tag | Purpose |
+| --- | --- | --- | --- |
+| **Platform** | [`BelimbingProject/bilibi`](https://github.com/BelimbingProject/bilibi) | `vX.Y.Z` | Bilibi Base and Core modules |
+| **Domain / Extension** | Each component's repository | `vX.Y.Z` (component's own) | One business area or integration |
+| **Application release** | Your application repository | `app-vX.Y.Z` (e.g. `app-v1.2.4`) | The composed application built for your servers |
+
+In Staging and Production, the status bar shows the plain version (`v1.2.4`) with a tooltip naming it as an application release and its release date. Dev keeps its working-build form, and a nightly build is labelled as a nightly rather than a release.
 
 ### Before your first release
 
 Do these once, in your application repository's Settings on GitHub:
 
 - Enable **release immutability**, so a published release can never be changed.
-- Protect `main` and the `setup-v*` tags so only release maintainers can change them.
+- Protect `main` and the `app-v*` tags (keep `setup-v*` protected if you have older releases) so only release maintainers can change them.
 - Allow GitHub Actions to run.
 
 Operator signing requires a saved Platform revision that includes the `scripts/lib/release-proof.py` signer introduced in [Platform PR #892](https://github.com/BelimbingProject/bilibi/pull/892). See [the maker recipe](../../setup.toml) for its current Platform pin.
 
-Create a GitHub Actions environment named `release-signing`. Under **Deployment branches and tags**, choose **Selected branches and tags** and allow only tags matching `setup-v*`. Store `BILIBI_RELEASE_SIGNING_KEY` only as a secret in that environment. Remove any repository or organization Actions secret of the same name exposed to this repository.
+Create a GitHub Actions environment named `release-signing`. Under **Deployment branches and tags**, choose **Selected branches and tags** and allow only tags matching `app-v*`. Store `BILIBI_RELEASE_SIGNING_KEY` only as a secret in that environment. Remove any repository or organization Actions secret of the same name exposed to this repository.
 Generate a dedicated Ed25519 key in memory, save only its public half, and send the private half straight to GitHub:
 
 ```sh
@@ -72,7 +84,7 @@ The private key exists only in the CI secret and release-job memory; never put i
 ```sh
 sudo scripts/install-server.sh trust production --operator-key operator-release.pub \
   --repo owner/repository --repo-id 123456789 \
-  --workflow owner/repository/.github/workflows/release.yml --minimum-tag setup-v1.0.0
+  --workflow owner/repository/.github/workflows/release.yml --minimum-tag app-v1.0.0
 ```
 
 On your computer, sign in to GitHub with `gh auth login`, using an account that can publish releases and read the repository's settings. Release also needs Node.js 20 or newer with npm; `./bilibi setup` prepares it.
@@ -81,9 +93,10 @@ On your computer, sign in to GitHub with `gh auth login`, using an account that 
 
 After `./bilibi update`, migrate your application-owned workflows in the same reviewed change. Keep your application's source credentials, build and validation steps.
 
-1. In [`check.yml`](../../.github/workflows/check.yml), use the maker's unsigned `setup-release` artifact upload. Remove any signing step, signing secret input and operator-proof output from this reusable workflow.
-2. In [`release.yml`](../../.github/workflows/release.yml), copy the `sign` job after `build`. It runs on release tag pushes, uses the protected `release-signing` environment and signs the checked artifact with the signer bundled from the saved Platform. Remove any signing-secret pass-through from `build`.
-3. Copy the maker's `attest` job dependencies, condition, artifact selection, optional provenance step and availability output. In `draft`, depend on `sign` and `attest`, copy the same artifact selection and require either proof before creating the draft. Manual validation still uses the unsigned artifact.
+1. In [`check.yml`](../../.github/workflows/check.yml), use the maker's unsigned `app-release` artifact upload. Remove any signing step, signing secret input and operator-proof output from this reusable workflow.
+2. In [`release.yml`](../../.github/workflows/release.yml), name the workflow `Release application`, trigger on `app-v*` tags (matching `^app-v[0-9]+\.[0-9]+\.[0-9]+$`), and use `app-v0.0.0-test` for manual dispatch. Copy the `sign` job after `build` and the `app-release` / `app-release-signed` artifact names. It runs on release tag pushes, uses the protected `release-signing` environment and signs the checked artifact with the signer bundled from the saved Platform. Remove any signing-secret pass-through from `build`.
+3. Update the `release-signing` GitHub environment and tag protection rule to allow `app-v*` tags.
+4. Copy the maker's `attest` job dependencies, condition, artifact selection, optional provenance step and availability output. In `draft`, depend on `sign` and `attest`, copy the same artifact selection and require either proof before creating the draft. Manual validation still uses the unsigned artifact.
 
 ### Release
 
@@ -96,11 +109,11 @@ After check succeeds, commit `setup.toml`, `composition/manifest.txt` and `compo
 Release walks you through every step and prints what it is doing:
 
 1. **Checks your checkout.** It refuses a Domain or Extension that is added in `sources/` but not saved, because the release would leave it out. It also refuses any uncommitted file, a commit that is not on the remote default branch, a record that differs from your last successful `./bilibi check`, a copy that is behind the remote default branch, and a default branch whose **Check setup** run for this exact commit is missing, still running or did not pass.
-2. **Suggests the next version.** For example, after `setup-v1.2.3` it offers `setup-v1.2.4`; the first release is `setup-v1.0.0`. Press Enter to accept it, type another version such as `setup-v1.3.0`, or type `no` to stop without changing anything.
-3. **Pushes the tag** to `origin`. This starts the **Release setup** build on GitHub.
-4. **Waits for the build** and shows its link. The build takes a while. You can stop waiting with Ctrl+C; the build carries on, and `./bilibi release --tag setup-v1.2.4` continues from where you left off.
-   To decide about publishing later, run `./bilibi release --draft`: it stops here, with the built release waiting as a draft on GitHub, and `./bilibi release --tag setup-v1.2.4` publishes it. An AI assistant always releases this way, so publishing is a second confirmation.
-5. **Publishes the release.** It downloads every asset into `.local/releases/setup-v1.2.4/`, checks each one against `SHA256SUMS` and GitHub's own digests, checks that the tag and recipe name this commit, and then publishes the draft with `scripts/publish.py`. GitHub must then report the release as immutable.
+2. **Suggests the next version.** For example, after `app-v1.2.3` (or an earlier `setup-v1.2.3`) it offers `app-v1.2.4`; the first release is `app-v1.0.0`. Press Enter to accept it, type another version such as `app-v1.3.0`, or type `no` to stop without changing anything.
+3. **Pushes the tag** to `origin`. This starts the **Release application** build on GitHub.
+4. **Waits for the build** and shows its link. The build takes a while. You can stop waiting with Ctrl+C; the build carries on, and `./bilibi release --tag app-v1.2.4` continues from where you left off.
+   To decide about publishing later, run `./bilibi release --draft`: it stops here, with the built release waiting as a draft on GitHub, and `./bilibi release --tag app-v1.2.4` publishes it. An AI assistant always releases this way, so publishing is a second confirmation.
+5. **Publishes the release.** It downloads every asset into `.local/releases/app-v1.2.4/`, checks each one against `SHA256SUMS` and GitHub's own digests, checks that the tag and recipe name this commit, and then publishes the draft with `scripts/publish.py`. GitHub must then report the release as immutable.
 6. **Tells you what to install.** It prints the exact archive to upload, its SHA-256, and the steps on each server's Software page. [Installing a release](installing.md) explains those steps.
 
 The printed instructions end like this:
@@ -110,22 +123,22 @@ Install it on each server, Staging first, then Production:
   1. On the server, open Software. Set GitHub repository to your-company/my-bilibi and accept it
      (once per server; connect its repository-scoped GitHub App when the repository is private).
   2. Open Software -> Releases and upload this file:
-       /home/you/my-bilibi/.local/releases/setup-v1.2.4/bilibi-setup-v1.2.4-x86_64-unknown-linux-gnu.tar.gz
+       /home/you/my-bilibi/.local/releases/app-v1.2.4/bilibi-app-v1.2.4-x86_64-unknown-linux-gnu.tar.gz
      SHA-256 ..., checked against SHA256SUMS and GitHub.
   3. Review the versions it lists, then confirm the install with a fresh 2FA code.
 ```
 
 **If the build fails,** release prints the link to the failed run and stops. If the fix needs no new commit, such as a missing secret, choose **Re-run all jobs** on that run, then run `./bilibi release --tag <the same version>` to continue. A fix that changes files needs a new commit, a new check and a new version.
 
-**In a script,** name the version and confirm it up front: `./bilibi release --tag setup-v1.2.4 --yes`. Without a terminal, release refuses to guess.
+**In a script,** name the version and confirm it up front: `./bilibi release --tag app-v1.2.4 --yes`. Without a terminal, release refuses to guess.
 
-The setup version belongs to your repository. It is separate from the Platform and Domain versions. Release never selects or commits source versions, and **never moves a published tag or replaces a published asset.**
+The application version belongs to your repository. It is separate from the Platform and Domain versions. Release never selects or commits source versions, and **never moves a published tag or replaces a published asset.**
 
-A `setup-vX.Y.Z-test` version runs the same build and checks, but stays a draft. Release prints how to delete the draft and its tag after testing.
+A `app-vX.Y.Z-test` version runs the same build and checks, but stays a draft. Release prints how to delete the draft and its tag after testing.
 
 ### What happens on GitHub
 
-**Release setup** runs only for a `setup-vX.Y.Z` tag whose commit is on the repository's default branch. It repeats the combined gates, checks the compiled program's reported composition, packages it, and signs every installable asset when `BILIBI_RELEASE_SIGNING_KEY` is configured. Each `.proof.json` sidecar uses the Platform's ADR 35 DSSE and Ed25519 format and binds the asset to this repository, immutable repository number, workflow, tag, kind and target. The workflow still asks GitHub for build provenance when that feature is available. A valid operator proof is sufficient when GitHub attestations are unavailable; without either proof the draft is refused. Only the draft job has `contents: write`; only the attestation job can request an identity token and write attestations. It uploads every asset and compares each digest with GitHub's recorded SHA-256. A rerun refuses an existing release instead of replacing its files.
+**Release application** runs only for an `app-vX.Y.Z` tag whose commit is on the repository's default branch. It repeats the combined gates, checks the compiled program's reported composition, packages it, and signs every installable asset when `BILIBI_RELEASE_SIGNING_KEY` is configured. Each `.proof.json` sidecar uses the Platform's ADR 35 DSSE and Ed25519 format and binds the asset to this repository, immutable repository number, workflow, tag, kind and target. The workflow still asks GitHub for build provenance when that feature is available. A valid operator proof is sufficient when GitHub attestations are unavailable; without either proof the draft is refused. Only the draft job has `contents: write`; only the attestation job can request an identity token and write attestations. It uploads every asset and compares each digest with GitHub's recorded SHA-256. A rerun refuses an existing release instead of replacing its files.
 
 Publishing is your own action, never the workflow's. This keeps an administration credential out of Actions: checking GitHub's immutability setting requires administration read permission, which `./bilibi release` uses through your own `gh auth login` session. It installs the locked `gh-axi` helper from `scripts/github-tools` under `.local/github-tools` the first time.
 
@@ -135,11 +148,11 @@ Every server checks the one proof policy pinned during setup before it unpacks o
 
 | Asset | Purpose |
 | --- | --- |
-| `bilibi-setup-v<version>-x86_64-unknown-linux-gnu.tar.gz` | The existing upload format: root-level `bilibi-web`, `manifest.txt`, `Cargo.lock`, `release.json`, `bundle.json` and `SHA256SUMS`. |
+| `bilibi-app-v<version>-x86_64-unknown-linux-gnu.tar.gz` | The existing upload format: root-level `bilibi-web`, `manifest.txt`, `Cargo.lock`, `release.json`, `bundle.json` and `SHA256SUMS`. |
 | `bilibi-installer-x86_64-unknown-linux-gnu` | The matching installer, outside the app archive. |
 | `bilibi-server-tools.tar.gz` | The matching server installation script, libraries, service templates and waiting page. |
-| `<installable asset>.proof.json` | The optional operator-key proof beside each setup archive, installer and server-tools archive. |
-| `recipe.json` | Setup repository, tag and commit; every source URL and commit; Platform, Domains, Extensions, toolchain, builder, target and dynamic dependencies. |
+| `<installable asset>.proof.json` | The optional operator-key proof beside each application archive, installer and server-tools archive. |
+| `recipe.json` | Application repository, `app-v…` tag and commit; every source URL and commit; Platform, Domains, Extensions, toolchain, builder, target and dynamic dependencies. |
 | `builder-packages.txt` | The build host's installed package versions (pacman on Arch, dpkg on Ubuntu and Debian). |
 | `publication.json` | The build run link, actual Rust, Node, Zig and cargo-zigbuild versions, and build host details. |
 | `SHA256SUMS` | SHA-256 for every other release asset. The app archive has a separate checksum list for its payload. |
@@ -160,7 +173,7 @@ Local commands and the GitHub release workflow both call `scripts/builder.sh`. T
 
 Cargo-zigbuild links release programs with Zig for `x86_64-unknown-linux-gnu.2.36`. This keeps the Debian 12 glibc baseline even when your computer uses newer glibc. We keep GNU Linux linkage to preserve the runtime libraries used by the Platform. Both release binaries are checked with `objdump`; any required glibc version above 2.36 fails the build. The recipe records the baseline, the actual required version and dynamic dependencies for each binary. Check the actual target server's libraries before promotion. Distributed programs do not use `target-cpu=native`.
 
-To validate release packaging from a pull request, run the **Release setup** workflow manually on that branch. It builds, checks, packages and attempts to attest a `setup-v0.0.0-test` artifact without creating a Git tag on GitHub or publishing a release.
+To validate release packaging from a pull request, run the **Release application** workflow manually on that branch. It builds, checks, packages and attempts to attest an `app-v0.0.0-test` artifact without creating a Git tag on GitHub or publishing a release.
 
 Archives have sorted entries, fixed modes, zero ownership, recipe-commit timestamps and no gzip timestamp. The workflow repackages the same program and compares every asset digest. This proves deterministic packaging. **The program is built from the recorded recipe; two clean compiler builds have not yet proved identical output bytes.** The workflow records the checked run time; compare a cold run with a later run that restores the cache. Cache keys include the source map, composition, toolchain and builder; cache hits still run every check.
 

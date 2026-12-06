@@ -1136,7 +1136,7 @@ def main():
     parser.add_argument('--commit', help='add: exact full lowercase commit ID')
     parser.add_argument('--yes', action='store_true', help='check, pin: use all new pushed commits without asking; '
                         'stop: stop without asking; release: release --tag without asking')
-    parser.add_argument('--tag', help='release: the version, such as setup-v1.0.0 (default: suggested)')
+    parser.add_argument('--tag', help='release: the version, such as app-v1.0.0 (default: suggested)')
     parser.add_argument('--draft', action='store_true', help='release: build the release but leave it a draft; '
                         'release --tag again publishes it')
     parser.add_argument('--preview', action='store_true', help='show what the command would do and change nothing')
@@ -1164,7 +1164,7 @@ def main():
     if args.preview and args.command not in previews.OPERATIONS:
         parser.error('--preview is for: ' + ', '.join(name for name in previews.OPERATIONS if name in COMMANDS))
     if args.command == 'release' and args.yes and args.tag is None:
-        parser.error('Use ./bilibi release --tag setup-vX.Y.Z --yes to release without asking')
+        parser.error('Use ./bilibi release --tag app-vX.Y.Z --yes to release without asking')
     supplied = (args.kind is not None, args.source is not None, args.commit is not None)
     if any(supplied) and args.command != 'add':
         parser.error('--kind, --source and --commit are only for ./bilibi add')
@@ -1215,7 +1215,7 @@ def main():
               '  release       After committing and reviewing the checked record: suggest\n'
               '                the next version, push its tag, wait for the GitHub build,\n'
               '                publish it and download the file to upload on Software.\n'
-              '                For scripts, use release --tag setup-vX.Y.Z --yes.\n'
+              '                For scripts, use release --tag app-vX.Y.Z --yes.\n'
               '                --draft stops before publishing; release --tag publishes.\n'
               '  connect-private-sources\n'
               '                Let GitHub checks read private Domains and Extensions: creates\n'

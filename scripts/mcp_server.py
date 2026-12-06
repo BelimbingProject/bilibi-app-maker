@@ -44,7 +44,7 @@ OPERATION_ARGUMENTS = {
     'kind': 'add, for a source that is not in the catalogue: domains or extensions.',
     'source': 'add, for a source that is not in the catalogue: its HTTPS Git URL, with no user name or token in it.',
     'commit': 'add, with source: the exact full 40-character commit ID.',
-    'tag': 'release and publish: the version tag, such as setup-v1.2.3. release suggests the next one when omitted.',
+    'tag': 'release and publish: the version tag, such as app-v1.2.3. release suggests the next one when omitted.',
 }
 TOOLS = [
     ('status', 'Which application copy this is and what state it is in: folder, local address, whether it is running '

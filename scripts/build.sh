@@ -27,4 +27,4 @@ stage verify-binaries python3 "$root/scripts/native_builder.py" --verify-binarie
 stage verify-composition python3 "$root/scripts/recipe.py" verify
 stage record-build python3 "$root/scripts/native_builder.py" --record-build
 python3 "$root/scripts/recipe.py" status --binary "$CARGO_TARGET_DIR/$target/release/bilibi-web"
-echo "Built saved release programs in $CARGO_TARGET_DIR/$target/release. Run ./bilibi release to release them (add --tag setup-vX.Y.Z to choose the version yourself)."
+echo "Built saved release programs in $CARGO_TARGET_DIR/$target/release. Run ./bilibi release to release them (add --tag app-vX.Y.Z to choose the version yourself)."

@@ -18,7 +18,7 @@ import publish
 # How often to ask GitHub about the build, and how long it may take to start one.
 POLL_SECONDS = float(os.environ.get('BILIBI_RELEASE_POLL_SECONDS', '30'))
 START_LIMIT_SECONDS = 600
-VERSION = re.compile(r'refs/tags/setup-v(\d+)\.(\d+)\.(\d+)')
+VERSION = re.compile(r'refs/tags/(?:app|setup)-v(\d+)\.(\d+)\.(\d+)')
 
 
 def git(root, *args):
@@ -87,16 +87,22 @@ def remote_tag(root, tag):
 
 def suggest(root):
     """The next patch version after the newest release tag on origin, and that tag."""
-    listing = subprocess.run(['git', 'ls-remote', '--tags', '--refs', 'origin', 'refs/tags/setup-v*'], cwd=root,
-                             text=True, stdout=subprocess.PIPE, check=False)
+    listing = subprocess.run(
+        ['git', 'ls-remote', '--tags', '--refs', 'origin', 'refs/tags/app-v*', 'refs/tags/setup-v*'],
+        cwd=root, text=True, stdout=subprocess.PIPE, check=False,
+    )
     if listing.returncode:
         raise ValueError('Cannot read release tags on origin. Check your connection and Git access, then retry.')
-    versions = [tuple(map(int, match.groups())) for line in listing.stdout.splitlines()
-                if (match := VERSION.fullmatch(line.split('\t')[-1]))]
+    versions = []
+    for line in listing.stdout.splitlines():
+        ref = line.split('\t')[-1]
+        if match := VERSION.fullmatch(ref):
+            tag_name = ref.removeprefix('refs/tags/')
+            versions.append((tuple(map(int, match.groups())), tag_name.startswith('app-v'), tag_name))
     if not versions:
-        return 'setup-v1.0.0', None
-    major, minor, patch = max(versions)
-    return f'setup-v{major}.{minor}.{patch + 1}', f'setup-v{major}.{minor}.{patch}'
+        return 'app-v1.0.0', None
+    (major, minor, patch), _, last = max(versions)
+    return f'app-v{major}.{minor}.{patch + 1}', last
 
 
 def choose(root, commit, tag, yes):
@@ -112,7 +118,7 @@ def choose(root, commit, tag, yes):
     print(f'Release commit {commit[:7]} as {tag}? Pushing the tag starts the GitHub build. '
           'A version cannot be reused once pushed.')
     while True:
-        answer = input(f'Press Enter to release {tag}, type another version such as setup-v1.1.0, or type no to stop: ').strip()
+        answer = input(f'Press Enter to release {tag}, type another version such as app-v1.1.0, or type no to stop: ').strip()
         if answer.lower() in ('', 'y', 'yes'):
             return tag
         if answer.lower() in ('n', 'no'):
@@ -139,18 +145,18 @@ def wait_for_build(repository, tag, commit):
                 build = runs[0]
                 if build['html_url'] != shown:
                     shown = build['html_url']
-                    print(f'Release setup is building {tag}. You can follow it at {shown}', flush=True)
+                    print(f'Release application is building {tag}. You can follow it at {shown}', flush=True)
                 if build['status'] == 'completed':
                     if build['conclusion'] == 'success':
                         print('The build passed and GitHub holds a verified draft release.', flush=True)
                         return
                     raise ValueError(
-                        f'Release setup did not pass ({build["conclusion"]}): {shown}\n'
+                        f'Release application did not pass ({build["conclusion"]}): {shown}\n'
                         'Open it to see which step failed. If the fix needs no new commit (for example a missing secret '
                         f'or a GitHub outage), choose Re-run all jobs there, then run ./bilibi release --tag {tag} to continue. '
                         'A fix that changes files needs a new commit and a new version.')
             elif time.monotonic() - started > START_LIMIT_SECONDS:
-                raise ValueError(f'GitHub has not started Release setup for {tag}. Check that GitHub Actions is allowed '
+                raise ValueError(f'GitHub has not started Release application for {tag}. Check that GitHub Actions is allowed '
                                  f'in this repository, then run ./bilibi release --tag {tag} to continue.')
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:

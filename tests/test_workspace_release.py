@@ -15,7 +15,7 @@ CHECK_RUNS = '/actions/workflows/check.yml/runs'
 RELEASE_RUNS = '/actions/workflows/release.yml/runs'
 
 # Answers the GitHub calls ./bilibi release makes, from state.json beside it.
-# "builds" holds the successive answers about the Release setup run; the last repeats.
+# "builds" holds the successive answers about the Release application run; the last repeats.
 FAKE_GH_AXI = r'''#!/usr/bin/env python3
 import base64, hashlib, json, shutil, subprocess, sys
 from pathlib import Path
@@ -98,7 +98,7 @@ class ReleaseTest(BuildFixture):
         return path.read_text() if path.exists() else ''
 
     def built_release(self, tag, operator_proof=False):
-        """The assets Release setup would have attached to the draft for tag."""
+        """The assets Release application would have attached to the draft for tag."""
         assets = self.root / f'assets-{tag}'
         assets.mkdir()
         files = {f'bilibi-{tag}-{TARGET}.tar.gz': b'application archive\n', f'bilibi-installer-{TARGET}': b'installer\n',
@@ -124,18 +124,18 @@ class ReleaseTest(BuildFixture):
         return self.git(self.root / 'application.git', 'tag', '--list')
 
     def test_suggests_the_first_version_then_publishes_and_says_what_to_upload(self):
-        self.built_release('setup-v1.0.0')
+        self.built_release('app-v1.0.0')
         output = self.terminal('release', [''], prompt=b'or type no to stop: ')
         self.assertIn('Check setup passed on main', output)
         self.assertIn('This is the first release on origin.', output)
-        self.assertIn(f'Release commit {self.head[:7]} as setup-v1.0.0?', output)
+        self.assertIn(f'Release commit {self.head[:7]} as app-v1.0.0?', output)
         self.assertIn('https://github.com/acme/shop/actions/runs/release/7', output)
-        self.assertEqual(self.git(self.root / 'application.git', 'rev-parse', 'setup-v1.0.0^{commit}'), self.head)
-        self.assertEqual(self.git(self.root / 'application.git', 'cat-file', '-t', 'setup-v1.0.0'), 'tag')
-        self.assertIn('release edit setup-v1.0.0 --repo acme/shop --draft=false', self.calls())
-        download = self.app / '.local/releases/setup-v1.0.0' / f'bilibi-setup-v1.0.0-{TARGET}.tar.gz'
+        self.assertEqual(self.git(self.root / 'application.git', 'rev-parse', 'app-v1.0.0^{commit}'), self.head)
+        self.assertEqual(self.git(self.root / 'application.git', 'cat-file', '-t', 'app-v1.0.0'), 'tag')
+        self.assertIn('release edit app-v1.0.0 --repo acme/shop --draft=false', self.calls())
+        download = self.app / '.local/releases/app-v1.0.0' / f'bilibi-app-v1.0.0-{TARGET}.tar.gz'
         self.assertEqual(download.read_bytes(), b'application archive\n')
-        self.assertIn('Released setup-v1.0.0: https://github.com/acme/shop/releases/tag/setup-v1.0.0', output)
+        self.assertIn('Released app-v1.0.0: https://github.com/acme/shop/releases/tag/app-v1.0.0', output)
         self.assertIn('Set GitHub repository to acme/shop', output)
         self.assertIn(f'Open Software -> Releases and upload this file:\r\n       {download}', output)
         self.assertIn(hashlib.sha256(b'application archive\n').hexdigest(), output)
@@ -144,31 +144,31 @@ class ReleaseTest(BuildFixture):
                          {'builder.toml', 'rust-toolchain.toml', 'scripts/build.sh', 'scripts/builder.sh',
                           'scripts/check.sh', 'scripts/test-record.py'})
         # Running it again only downloads and checks the published release.
-        output = self.command('release', '--tag', 'setup-v1.0.0')
+        output = self.command('release', '--tag', 'app-v1.0.0')
         self.assertIn('already on origin for this commit; continuing', output)
         self.assertEqual(self.calls().count('release edit'), 1)
         self.assertIn('Open Software -> Releases', output)
 
     def test_suggestion_follows_the_newest_release_and_a_typed_version_replaces_it(self):
-        for tag in ('setup-v1.2.3', 'setup-v1.10.0', 'setup-v9.0.0-test'):
+        for tag in ('setup-v1.2.3', 'setup-v1.10.0', 'app-v9.0.0-test'):
             self.git(self.author, 'push', 'origin', f'HEAD:refs/tags/{tag}')
         before = self.remote_tags()
         output = self.terminal('release', ['no'], prompt=b'or type no to stop: ', ok=False)
         self.assertIn('The last release on origin is setup-v1.10.0.', output)
-        self.assertIn('as setup-v1.10.1?', output)
+        self.assertIn('as app-v1.10.1?', output)
         self.assertIn('Nothing was tagged or pushed.', output)
         self.assertEqual(self.remote_tags(), before)
-        self.built_release('setup-v2.0.0')
-        output = self.terminal('release', ['v2', 'setup-v2.0.0'], prompt=b'or type no to stop: ')
-        self.assertIn('Use setup-vX.Y.Z', output)
-        self.assertIn('setup-v2.0.0', self.remote_tags())
-        self.assertNotIn('setup-v1.10.1', self.remote_tags())
+        self.built_release('app-v2.0.0')
+        output = self.terminal('release', ['v2', 'app-v2.0.0'], prompt=b'or type no to stop: ')
+        self.assertIn('Use app-vX.Y.Z', output)
+        self.assertIn('app-v2.0.0', self.remote_tags())
+        self.assertNotIn('app-v1.10.1', self.remote_tags())
 
     def test_without_a_terminal_release_needs_tag_and_yes(self):
-        self.assertIn('./bilibi release --tag setup-v1.0.0 --yes', self.command('release', ok=False))
+        self.assertIn('./bilibi release --tag app-v1.0.0 --yes', self.command('release', ok=False))
         result = subprocess.run([str(self.app / 'bilibi'), 'release', '--yes'], env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn('--tag setup-vX.Y.Z --yes', result.stderr)
+        self.assertIn('--tag app-vX.Y.Z --yes', result.stderr)
         self.assertEqual(self.remote_tags(), '')
 
     def test_refuses_while_the_last_check_on_main_failed_or_is_running(self):
@@ -176,7 +176,7 @@ class ReleaseTest(BuildFixture):
                                             ('in_progress', None, 'still running on main')):
             with self.subTest(status=status):
                 self.github(checks=[self.run_state(status, conclusion, 'check/2')])
-                output = self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False)
+                output = self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False)
                 self.assertIn(message, output)
                 self.assertIn('https://github.com/acme/shop/actions/runs/check/2', output)
                 self.assertEqual(self.remote_tags(), '')
@@ -185,41 +185,41 @@ class ReleaseTest(BuildFixture):
         self.git(self.app, 'commit', '--allow-empty', '-m', 'Newer main')
         self.git(self.app, 'push', 'origin', 'HEAD:main')
         self.git(self.app, 'reset', '--hard', 'HEAD~1')
-        output = self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False)
+        output = self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False)
         self.assertIn('Your copy is behind main; pull first', output)
         self.assertEqual(self.remote_tags(), '')
 
     def test_refuses_when_the_newest_check_is_for_an_older_commit(self):
         self.github(checks=[{**self.run_state('completed', 'success', 'check/3'), 'head_sha': 'a' * 40}])
-        output = self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False)
+        output = self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False)
         self.assertIn('has not run on this main commit yet', output)
         self.assertEqual(self.remote_tags(), '')
 
     def test_failed_build_explains_the_rerun_and_the_same_command_continues(self):
-        self.built_release('setup-v1.0.0')
+        self.built_release('app-v1.0.0')
         self.github(builds=[[self.run_state('completed', 'failure')]])
-        output = self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False)
-        self.assertIn('Release setup did not pass (failure)', output)
+        output = self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False)
+        self.assertIn('Release application did not pass (failure)', output)
         self.assertIn('Re-run all jobs', output)
         self.assertNotIn('release edit', self.calls())
-        self.git(self.app, 'tag', '-d', 'setup-v1.0.0')
+        self.git(self.app, 'tag', '-d', 'app-v1.0.0')
         self.github(polls=0, builds=[[self.run_state('queued', None)], [self.run_state('completed', 'success')]])
-        output = self.command('release', '--tag', 'setup-v1.0.0')
+        output = self.command('release', '--tag', 'app-v1.0.0')
         self.assertIn('continuing that release', output)
-        self.assertIn('Released setup-v1.0.0', output)
+        self.assertIn('Released app-v1.0.0', output)
 
     def test_a_damaged_download_is_not_published(self):
-        archive = self.built_release('setup-v1.0.0')
+        archive = self.built_release('app-v1.0.0')
         archive.write_bytes(b'changed after the build\n')
-        output = self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False)
+        output = self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False)
         self.assertIn(f'Checksum mismatch: {archive.name}', output)
         self.assertNotIn('release edit', self.calls())
 
     def test_an_operator_signed_release_is_published_with_its_proof(self):
-        archive = self.built_release('setup-v1.0.0', operator_proof=True)
-        output = self.command('release', '--tag', 'setup-v1.0.0', '--yes')
+        archive = self.built_release('app-v1.0.0', operator_proof=True)
+        output = self.command('release', '--tag', 'app-v1.0.0', '--yes')
         proof = archive.with_name(archive.name + '.proof.json')
-        downloaded = self.app / '.local/releases/setup-v1.0.0' / proof.name
+        downloaded = self.app / '.local/releases/app-v1.0.0' / proof.name
         self.assertEqual(downloaded.read_text(), '{"proof":"operator"}\n')
         self.assertIn(f'For operator trust, also upload the operator proof {downloaded}.', output)
         release, = json.loads((self.fake.parent / 'state.json').read_text())['releases']
@@ -228,11 +228,11 @@ class ReleaseTest(BuildFixture):
         self.assertIn('pinned release proof', output)
 
     def test_a_test_version_is_checked_but_stays_a_draft(self):
-        self.built_release('setup-v1.2.3-test')
-        output = self.command('release', '--tag', 'setup-v1.2.3-test', '--yes')
-        self.assertIn('setup-v1.2.3-test is a test build, so it stays a draft', output)
+        self.built_release('app-v1.2.3-test')
+        output = self.command('release', '--tag', 'app-v1.2.3-test', '--yes')
+        self.assertIn('app-v1.2.3-test is a test build, so it stays a draft', output)
         self.assertNotIn('release edit', self.calls())
-        self.assertNotIn('Released setup-v1.2.3-test', output)
+        self.assertNotIn('Released app-v1.2.3-test', output)
 
     def test_requires_a_successful_check_of_the_current_record(self):
         (self.app / '.local/successful-check').unlink()
@@ -248,11 +248,11 @@ class ReleaseTest(BuildFixture):
     def test_requires_the_checked_record_committed_and_on_main(self):
         self.move(self.domain)
         self.command('check', '--yes')
-        self.assertIn('Commit the successful build record', self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False))
+        self.assertIn('Commit the successful build record', self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False))
         self.git(self.app, 'add', *RECORD_FILES)
         self.git(self.app, 'commit', '-m', 'Record reviewed build')
         self.assertIn('reviewed commit on the default branch',
-                      self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False))
+                      self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False))
         self.assertEqual(self.remote_tags(), '')
 
     def test_refuses_unrelated_staged_unstaged_or_untracked_work(self):
@@ -264,7 +264,7 @@ class ReleaseTest(BuildFixture):
                 if mode == 'staged':
                     self.git(self.app, 'add', 'notes')
                 before = self.snapshot()
-                self.assertIn('Commit the successful build record', self.command('release', '--tag', 'setup-v1.2.3', '--yes', ok=False))
+                self.assertIn('Commit the successful build record', self.command('release', '--tag', 'app-v1.2.3', '--yes', ok=False))
                 self.assertEqual(self.snapshot(), before)
                 self.git(self.app, 'restore', '--staged', 'notes')
                 if original is None:
@@ -273,9 +273,9 @@ class ReleaseTest(BuildFixture):
                     path.write_bytes(original)
 
     def test_a_version_already_used_for_another_commit_is_refused(self):
-        self.git(self.author, 'push', 'origin', 'HEAD:refs/tags/setup-v1.0.0')
+        self.git(self.author, 'push', 'origin', 'HEAD:refs/tags/app-v1.0.0')
         before = self.snapshot()
-        self.assertIn('already exists on origin for commit', self.command('release', '--tag', 'setup-v1.0.0', '--yes', ok=False))
+        self.assertIn('already exists on origin for commit', self.command('release', '--tag', 'app-v1.0.0', '--yes', ok=False))
         self.assertEqual(self.snapshot(), before)
 
 
