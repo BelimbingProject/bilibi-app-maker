@@ -255,7 +255,7 @@ class BuildRecordTest(BuildFixture):
 
     def test_help_lists_release_and_yes(self):
         help_text = self.command('help')
-        self.assertIn('release --tag setup-vX.Y.Z --yes', help_text)
+        self.assertIn('release --tag app-vX.Y.Z --yes', help_text)
         self.assertIn('check --yes', help_text)
         self.assertNotIn('build --yes', help_text)
         self.assertNotIn('  build ', help_text)

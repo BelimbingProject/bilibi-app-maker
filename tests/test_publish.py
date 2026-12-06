@@ -43,21 +43,21 @@ class FindReleaseTest(unittest.TestCase):
         self.releases.write_text(json.dumps(releases))
 
     def test_finds_a_draft_release(self):
-        self.write([{'tag_name': 'setup-v1.0.0', 'draft': True, 'assets': []}])
-        self.assertTrue(publish.find_release('o/r', 'setup-v1.0.0')['draft'])
+        self.write([{'tag_name': 'app-v1.0.0', 'draft': True, 'assets': []}])
+        self.assertTrue(publish.find_release('o/r', 'app-v1.0.0')['draft'])
 
     def test_finds_release_beyond_the_first_page(self):
-        others = [{'tag_name': f'setup-v0.0.{i}', 'draft': False} for i in range(100)]
-        self.write(others + [{'tag_name': 'setup-v1.0.0', 'draft': True}])
-        self.assertEqual(publish.find_release('o/r', 'setup-v1.0.0')['tag_name'], 'setup-v1.0.0')
+        others = [{'tag_name': f'app-v0.0.{i}', 'draft': False} for i in range(100)]
+        self.write(others + [{'tag_name': 'app-v1.0.0', 'draft': True}])
+        self.assertEqual(publish.find_release('o/r', 'app-v1.0.0')['tag_name'], 'app-v1.0.0')
 
     def test_refuses_missing_or_ambiguous_release(self):
-        self.write([{'tag_name': 'setup-v1.0.1', 'draft': True}])
+        self.write([{'tag_name': 'app-v1.0.1', 'draft': True}])
         with self.assertRaises(ValueError):
-            publish.find_release('o/r', 'setup-v1.0.0')
-        self.write([{'tag_name': 'setup-v1.0.0', 'draft': True}, {'tag_name': 'setup-v1.0.0', 'draft': False}])
+            publish.find_release('o/r', 'app-v1.0.0')
+        self.write([{'tag_name': 'app-v1.0.0', 'draft': True}, {'tag_name': 'app-v1.0.0', 'draft': False}])
         with self.assertRaises(ValueError):
-            publish.find_release('o/r', 'setup-v1.0.0')
+            publish.find_release('o/r', 'app-v1.0.0')
 
 
 if __name__ == '__main__':
@@ -84,24 +84,31 @@ class StartReleaseTest(unittest.TestCase):
         return subprocess.run(['git', *args], cwd=self.work, text=True, stdout=subprocess.PIPE, check=True).stdout
 
     def test_pushes_the_new_tag(self):
-        publish.start_release('setup-v1.0.0', self.work)
-        self.assertIn('setup-v1.0.0', self.git('ls-remote', '--tags', 'origin'))
+        publish.start_release('app-v1.0.0', self.work)
+        self.assertIn('app-v1.0.0', self.git('ls-remote', '--tags', 'origin'))
 
     def test_failed_push_removes_the_local_tag_so_the_release_can_be_retried(self):
         hook = self.remote / 'hooks/pre-receive'
         hook.write_text('#!/bin/sh\nexit 1\n')
         hook.chmod(hook.stat().st_mode | stat.S_IEXEC)
         with self.assertRaisesRegex(ValueError, 'was not published'):
-            publish.start_release('setup-v1.0.0', self.work)
+            publish.start_release('app-v1.0.0', self.work)
         self.assertEqual(self.git('tag', '--list'), '')
         hook.unlink()
-        publish.check_new_tag('setup-v1.0.0', self.work)
-        publish.start_release('setup-v1.0.0', self.work)
-        self.assertIn('setup-v1.0.0', self.git('ls-remote', '--tags', 'origin'))
+        publish.check_new_tag('app-v1.0.0', self.work)
+        publish.start_release('app-v1.0.0', self.work)
+        self.assertIn('app-v1.0.0', self.git('ls-remote', '--tags', 'origin'))
 
     def test_refuses_a_commit_not_on_the_default_branch(self):
         self.git('checkout', '-q', '-b', 'unreviewed')
         self.git('commit', '-q', '--allow-empty', '-m', 'Unreviewed')
         with self.assertRaisesRegex(ValueError, 'reviewed commit on the default branch'):
-            publish.start_release('setup-v1.0.0', self.work)
+            publish.start_release('app-v1.0.0', self.work)
         self.assertEqual(self.git('tag', '--list'), '')
+
+    def test_validate_tag_accepts_app_tags_and_rejects_legacy_setup_tags(self):
+        publish.validate_tag('app-v1.2.4')
+        publish.validate_tag('app-v1.2.4-test')
+        for bad in ('setup-v1.2.4', 'v1.2.4', 'app-v1.2'):
+            with self.assertRaises(ValueError):
+                publish.validate_tag(bad)

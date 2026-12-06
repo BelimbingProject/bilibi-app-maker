@@ -1,6 +1,6 @@
 # Written by scripts/discover-modules.py --pin; read by --restore and apps/web/build.rs.
-platform = "a2c142adc85249b1065996698ff0404d9bc3e13b"
+platform = "2ba99351221c2a0a3a8b2e921b96dd4ff3f951e3"
 platform_version = "0.2.1"
-cargo_lock_sha256 = "33dc73904a82ea14ec41e7c5b3c0684938ddc42fc7115f72f6d40ed0ab39686c"
+cargo_lock_sha256 = "f5f7a3585ed6faab5d22a33ebb556ee432fc0c232b9af82a46ec6d22f9e19394"
 
 [containers]

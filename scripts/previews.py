@@ -222,7 +222,7 @@ def release(ws, state, arguments):
         return {**plan, 'command': ['release'], 'blocked': str(error)}
     head = (state['application']['commit'] or '')[:7]
     plan['command'] = ['release', '--tag', tag, '--yes', '--draft']
-    plan['actions'] = [f'Push tag {tag} for application commit {head} to origin. This starts the Release setup build '
+    plan['actions'] = [f'Push tag {tag} for application commit {head} to origin. This starts the Release application build '
                        'on GitHub, and the version can never be reused.',
                        'Wait for that build, then leave the release as a draft on GitHub.']
     if state['unsaved']:
