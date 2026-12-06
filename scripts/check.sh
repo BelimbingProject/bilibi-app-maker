@@ -7,6 +7,13 @@ history="$root/scripts/build_history.py"
 if [[ -z ${BILIBI_HISTORY_RUN_ID:-} && ${1:-} != --history-child ]]; then
     exec python3 "$history" "$app_root" run check -- "$0" --history-child
 fi
+record_build_outcome() {
+    local rc=$?
+    if [[ -n ${BILIBI_HISTORY_RUN_ID:-} && ${BILIBI_BUILD_HISTORY:-} != off ]]; then
+        python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build_history; build_history.record_outcome(sys.argv[2], "build", "succeeded" if int(sys.argv[3]) == 0 else "failed")' "$root/scripts" "$app_root" "$rc" || true
+    fi
+}
+trap record_build_outcome EXIT
 stage() { python3 "$history" "$app_root" stage "$@"; }
 # The development database is never an implicit check target.
 : "${BILIBI_CHECK_DATABASE_URL:?Set BILIBI_CHECK_DATABASE_URL to a separate empty disposable PostgreSQL 18 database}"
@@ -63,8 +70,8 @@ else
     stage css-parity ./scripts/build-assets.sh --check
 fi
 stage format cargo fmt --all -- --check
-stage clippy cargo clippy --workspace --all-targets --target "$target" --locked -- -D warnings
-stage compile-release cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked
+stage clippy cargo clippy --workspace --all-targets --target "$target" --locked --timings -- -D warnings
+stage compile-release cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked --timings
 stage verify-binaries python3 "$root/scripts/native_builder.py" --verify-binaries
 stage verify-composition python3 "$root/scripts/recipe.py" verify
 app="$CARGO_TARGET_DIR/$target/release/bilibi-web"
@@ -73,18 +80,22 @@ stage migrate "$app" migrate
 # This disposable boot uses HTTP loopback, so install it explicitly as Dev.
 BILIBI_ENV=development stage seed "$app" seed-production
 port=${SETUP_CI_PORT:-38971}
-BIND_ADDR="127.0.0.1:$port" APP_ORIGIN="http://127.0.0.1:$port" "$app" run &
-server=$!
-trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
-for _ in $(seq 1 60); do
-    kill -0 "$server" 2>/dev/null || { echo 'App exited during boot' >&2; exit 1; }
-    status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" || true)
-    if [[ $status =~ ^(200|30[1-8])$ ]]; then
-        stage record-build python3 "$root/scripts/native_builder.py" --record-build
-        echo "GET / answered $status"
-        exit 0
-    fi
-    sleep 1
-done
-echo 'GET / did not become ready' >&2
-exit 1
+stage boot bash -c '
+    set -euo pipefail
+    app=$1 port=$2
+    BIND_ADDR="127.0.0.1:$port" APP_ORIGIN="http://127.0.0.1:$port" "$app" run &
+    server=$!
+    trap "kill \"$server\" 2>/dev/null || true; wait \"$server\" 2>/dev/null || true" EXIT
+    for _ in $(seq 1 60); do
+        kill -0 "$server" 2>/dev/null || { echo "App exited during boot" >&2; exit 1; }
+        status=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$port/" || true)
+        if [[ $status =~ ^(200|30[1-8])$ ]]; then
+            echo "GET / answered $status"
+            exit 0
+        fi
+        sleep 1
+    done
+    echo "GET / did not become ready" >&2
+    exit 1
+' _ "$app" "$port"
+stage record-build python3 "$root/scripts/native_builder.py" --record-build

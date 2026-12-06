@@ -144,22 +144,15 @@ CI warns about a Rust file over 800 lines that is new or got longer in your pull
 
 ### Local build history
 
-`./bilibi builds` lists recent build and check attempts; add `--json` to compare
-stage timings, exit codes, recorded source commits and configuration digests.
-App Maker writes this history to `.local/build-history.sqlite3` in the
-application checkout. It records the CPU and memory visible to the build,
-Linux affinity and cgroup limits, start-of-build CPU clock snapshots and\nhardware-reported maximum clocks when available, and CPU time and peak RSS
-reported for each measured child command. Peak RSS is not total concurrent
-build memory. CPU clock snapshots are not averages under load. Filesystem free space is a snapshot, not attributed build I/O.
-A run with no final status may still be running or may have been interrupted.
+`./bilibi builds` lists recent build, check, package and release attempts. Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to any of those forms for structured output.
 
-The history stores no command arguments, source repository URLs, connection
-strings or log text. Rust error codes and Clippy lint names are recorded
-when reported in compiler stderr; other failures keep their stage and exit code.
-History does not replace signed release records. Set
-`BILIBI_BUILD_HISTORY=off` to disable it, or point that variable at a local
-database file to keep history across disposable checkouts. Do not use a
-shared-network filesystem. Collection failures do not change a build outcome.
+App Maker writes compact run and stage metadata to `.local/build-history.sqlite3` in the application checkout and keeps large Cargo timing HTML reports and optional trace logs on disk under `.local/build-reports/` (override with `BILIBI_BUILD_REPORTS`). Report retention is bounded independently of job log retention (`BILIBI_BUILD_HISTORY_KEEP_REPORTS`, default `20` runs, and `BILIBI_BUILD_HISTORY_MAX_REPORT_BYTES`, default `256 MiB`).
+
+Each run records trigger and runner type, Platform/Domain/Extension/Maker commits, configuration and lockfile digests, target/profile/toolchain identity, CPU and memory visible to the build, Linux affinity and cgroup CPU/memory/swap limits, start-of-build CPU clock snapshots and hardware-reported maximum clocks when available, disk free/used space and bounded target/cache/artifact sizes, and per-stage elapsed time, UTC start/end timestamps, CPU user/system time, peak RSS, cgroup peak memory, child block I/O and size deltas. Peak RSS is not total concurrent build memory. CPU clock snapshots are not averages under load. Unavailable metrics are recorded as `null` (unknown), never zero. A run with no final status may still be running or may have been interrupted.
+
+Cargo stages (`clippy`, `compile-release`) record compiled vs reused (`fresh_units` / `dirty_units`) unit counts, distinct compiled packages and targets from Cargo timing reports, and the first dirty fingerprint reason when available. Set `BILIBI_BUILD_TRACE=1` when diagnosing a bottleneck to save full Cargo fingerprint trace logs beside the timing HTML report. Build, package, verification, signing and deployment outcomes stay distinct and link release tags, `SHA256SUMS` digests and `.proof.json` filenames when present.
+
+The history stores no command arguments, source repository URLs, connection strings or raw compiler log text. Rust compiler error codes and Clippy lint names are recorded separately so a Rust type error during Clippy is distinguished from a Clippy lint; other failures keep their stage and exit code. History does not replace signed release records and is not release authority. Set `BILIBI_BUILD_HISTORY=off` to disable it, or point that variable at a local database file to keep history across disposable checkouts. Do not use a shared-network filesystem. Collection failures do not change a build outcome.
 
 ## Rerunning failed PR jobs
 

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 
+import build_history
 import recipe
 import native_builder
 
@@ -45,6 +46,12 @@ def main():
         parser.error('Tag must be setup-vX.Y.Z or setup-vX.Y.Z-test')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository):
         parser.error('Repository must be owner/name')
+    with build_history.stage_context(recipe.ROOT, 'package', dist_dir=recipe.ROOT / 'dist',
+                                     outcome_phase='package', release_tag=args.tag):
+        _package(args)
+
+
+def _package(args):
     if recipe.run('git', 'status', '--porcelain', cwd=recipe.ROOT, capture=True).strip():
         raise ValueError('Commit the recipe and scripts before packaging')
     recipe.check_sources()

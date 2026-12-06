@@ -22,6 +22,7 @@ import uuid
 
 import app_state
 import arch_prerequisites
+import build_history
 import choose as guide
 import github_release
 import jobs
@@ -927,6 +928,14 @@ def pin_command(yes=False):
         print(f'Private sources saved: {", ".join(private)}. {previews.PRIVATE_NOTE}')
 
 
+def _run_stage(candidate, name, cmd, env):
+    if build_history.RUN_ID in env:
+        subprocess.run(['python3', str(candidate / 'scripts/build_history.py'), str(ROOT), 'stage', name, '--', *cmd],
+                       env=env, check=True)
+    else:
+        subprocess.run(cmd, env=env, check=True)
+
+
 def check(yes=False):
     script = 'scripts/check.sh'
     target = Path(os.environ.get('CARGO_TARGET_DIR', BUILD / 'target')).resolve()
@@ -935,24 +944,34 @@ def check(yes=False):
     selected, observed, before, accepted = choose_versions(yes)
     recipe.check_record()
     BUILD.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=BUILD.name + '-recipe-', dir=BUILD.parent) as temp:
-        candidate = Path(temp)
-        copy_build_files(candidate)
-        env = candidate_environment()
-        env['BILIBI_BUILD_DIR'] = str(BUILD)
-        env['CARGO_TARGET_DIR'] = str(target)
-        if accepted:
-            (candidate / 'setup.toml').write_text(serialize(selected))
-            subprocess.run(['python3', str(candidate / 'scripts/recipe.py'), 'materialize'], env=env, check=True)
-            subprocess.run(['bash', str(candidate / 'scripts/builder.sh'), '--development', 'python3', 'scripts/recipe.py', 'record-candidate'], env=env, check=True)
-            recipe.check_record(candidate)
-        # Reuse downloads and compiler output, but obtain source from the candidate record.
-        subprocess.run(['python3', str(candidate / 'scripts/recipe.py'), 'materialize'], env=env, check=True)
-        subprocess.run(['python3', str(candidate / 'scripts/recipe.py'), 'verify-remote'], env=env, check=True)
-        subprocess.run(['bash', str(candidate / 'scripts/builder.sh'), '--development', script], env=env, check=True)
-        if accepted:
-            save_record(candidate, observed, before)
-        mark_successful_check(candidate)
+    with build_history.run_context(ROOT, 'check') as run_env:
+        with tempfile.TemporaryDirectory(prefix=BUILD.name + '-recipe-', dir=BUILD.parent) as temp:
+            candidate = Path(temp)
+            copy_build_files(candidate)
+            env = candidate_environment()
+            for key in (build_history.RUN_ID, build_history.DB_PATH, build_history.REPORTS_PATH):
+                if key in run_env:
+                    env[key] = run_env[key]
+            env['BILIBI_BUILD_DIR'] = str(BUILD)
+            env['CARGO_TARGET_DIR'] = str(target)
+            if accepted:
+                (candidate / 'setup.toml').write_text(serialize(selected))
+                build_history.refresh_snapshot(ROOT, candidate)
+                _run_stage(candidate, 'materialize-candidate',
+                           ['python3', str(candidate / 'scripts/recipe.py'), 'materialize'], env)
+                _run_stage(candidate, 'record-candidate',
+                           ['bash', str(candidate / 'scripts/builder.sh'), '--development', 'python3', 'scripts/recipe.py', 'record-candidate'], env)
+                recipe.check_record(candidate)
+                build_history.refresh_snapshot(ROOT, candidate)
+            # Reuse downloads and compiler output, but obtain source from the candidate record.
+            _run_stage(candidate, 'materialize',
+                       ['python3', str(candidate / 'scripts/recipe.py'), 'materialize'], env)
+            _run_stage(candidate, 'verify-remote',
+                       ['python3', str(candidate / 'scripts/recipe.py'), 'verify-remote'], env)
+            subprocess.run(['bash', str(candidate / 'scripts/builder.sh'), '--development', script], env=env, check=True)
+            if accepted:
+                save_record(candidate, observed, before)
+            mark_successful_check(candidate)
 
 
 def release_checks(tag=None):
@@ -1123,6 +1142,7 @@ def main():
     parser.add_argument('--preview', action='store_true', help='show what the command would do and change nothing')
     parser.add_argument('--background', action='store_true', help='start: run as a background job')
     parser.add_argument('--json', action='store_true', help='status, jobs, builds, insight: print data for a program')
+    parser.add_argument('--compare', nargs=2, metavar=('ID1', 'ID2'), help='builds: compare two build run IDs')
     parser.add_argument('--lines', type=int, default=200, help='logs: how many lines to show (default 200)')
     parser.add_argument('--server', action='append', help='connect-servers: user@host[:/path/to/install-server.sh]; '
                         'repeat for each server')
@@ -1137,6 +1157,10 @@ def main():
         parser.error('--background is only for ./bilibi start')
     if args.json and args.command not in ('status', 'jobs', 'builds', 'insight'):
         parser.error('--json is only for ./bilibi status, jobs, builds and insight')
+    if args.compare is not None and args.command != 'builds':
+        parser.error('--compare is only for ./bilibi builds')
+    if args.command == 'builds' and args.compare is not None and args.component is not None:
+        parser.error('Use either ./bilibi builds <id> or ./bilibi builds --compare <id1> <id2>')
     if args.preview and args.command not in previews.OPERATIONS:
         parser.error('--preview is for: ' + ', '.join(name for name in previews.OPERATIONS if name in COMMANDS))
     if args.command == 'release' and args.yes and args.tag is None:
@@ -1148,10 +1172,10 @@ def main():
         raise ValueError('--kind, --source and --commit go together; give all three or none')
     if args.command == 'own' and args.component is None:
         parser.error('Use ./bilibi own <owner>/<name>, such as ./bilibi own your-company/my-bilibi')
-    if (args.command not in ('add', 'own', 'logs') and args.component is not None
+    if (args.command not in ('add', 'own', 'logs', 'builds') and args.component is not None
             or args.command == 'add' and args.component is None):
         parser.error('Use ./bilibi add <component> [--kind domains|extensions --source <url> --commit <sha>], '
-                     './bilibi own <owner>/<name> or ./bilibi logs [<job>]; other commands take no arguments')
+                     './bilibi own <owner>/<name>, ./bilibi logs [<job>] or ./bilibi builds [<id>]; other commands take no arguments')
     if args.command in (None, 'help'):
         print('This is a Bilibi application: your own product, built on Bilibi.\n'
               'To change Bilibi itself, work in https://github.com/BelimbingProject/bilibi instead.\n\n'
@@ -1212,7 +1236,8 @@ def main():
               '  <command> --preview\n'
               '                Show what start, stop, add, update, pin, check, release or\n'
               '                upgrade would do, and change nothing.\n'
-              '  builds [--json]  Show local build runs and stage timings.\n'
+              '  builds [<id>|--compare <id1> <id2>] [--json]\n'
+              '                Show local build runs, stage timings, Cargo units and diffs.\n'
               '  start --background, jobs, insight\n'
               '                Run in the background, list background jobs, and show the\n'
               '                run\'s processor, memory, disk and database use.\n'
@@ -1237,8 +1262,10 @@ def main():
         mcp_server.serve(sys.modules[__name__])
         return
     if args.command == 'builds':
-        import build_history
-        build_history.show(ROOT, args.json)
+        if args.compare is not None:
+            build_history.show_compare(ROOT, args.compare[0], args.compare[1], args.json)
+        else:
+            build_history.show(ROOT, args.json, run_id=args.component)
         return
     if args.command == 'jobs':
         show_jobs(args.json)

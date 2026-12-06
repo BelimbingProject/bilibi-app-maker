@@ -69,6 +69,16 @@ jobs:
           private-key: ${{ secrets.SOURCE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           permission-contents: read
+      - name: Start build telemetry run
+        if: env.BILIBI_BUILD_HISTORY != 'off'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ -n $RELEASE_TAG ]]; then
+            python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" begin release --tag "$RELEASE_TAG" --github-env "$GITHUB_ENV" || true
+          else
+            python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" begin check --github-env "$GITHUB_ENV" || true
+          fi
       - name: Materialize exact sources
         env:
           # Pull requests receive no source secret, unless the repository sets
@@ -77,15 +87,15 @@ jobs:
           SOURCE_READ_TOKEN: ${{ (github.event_name != 'pull_request' || (vars.SOURCE_READ_ON_PULL_REQUESTS == 'true' && github.event.pull_request.head.repo.full_name == github.repository)) && (steps.source-app.outputs.token || secrets.SOURCE_READ_TOKEN) || '' }}
           GIT_TERMINAL_PROMPT: '0'
         run: |
-          GIT_ASKPASS="$BILIBI_TOOLS/scripts/source-askpass.sh" python3 "$BILIBI_TOOLS/scripts/recipe.py" materialize
-          GIT_ASKPASS="$BILIBI_TOOLS/scripts/source-askpass.sh" python3 "$BILIBI_TOOLS/scripts/recipe.py" verify-remote
+          GIT_ASKPASS="$BILIBI_TOOLS/scripts/source-askpass.sh" python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" stage materialize -- python3 "$BILIBI_TOOLS/scripts/recipe.py" materialize
+          GIT_ASKPASS="$BILIBI_TOOLS/scripts/source-askpass.sh" python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" stage verify-remote -- python3 "$BILIBI_TOOLS/scripts/recipe.py" verify-remote
       - name: Test publisher helpers
         if: hashFiles('maker.toml') == ''
         env:
           BILIBI_TEST_PLATFORM_SIGNER: sources/platform/scripts/lib/release-proof.py
-        run: env -u BILIBI_TOOL_APPLICATION_ROOT python3 -m unittest discover -s tests
+        run: python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" stage tests -- env -u BILIBI_TOOL_APPLICATION_ROOT -u BILIBI_HISTORY_RUN_ID -u BILIBI_BUILD_HISTORY -u BILIBI_BUILD_REPORTS python3 -m unittest discover -s tests
       - name: Validate the saved recipe and lock
-        run: python3 "$BILIBI_TOOLS/scripts/recipe.py" check-record
+        run: python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" stage check-record -- python3 "$BILIBI_TOOLS/scripts/recipe.py" check-record
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
@@ -122,6 +132,25 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 7
+      - name: Export build telemetry summary
+        if: always()
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [[ -n ${BILIBI_HISTORY_RUN_ID:-} && -f ${BILIBI_TOOLS:-.}/scripts/build_history.py ]]; then
+            mkdir -p build/evidence
+            code=0
+            [[ $JOB_STATUS == success ]] || code=1
+            kind=check
+            tag_args=()
+            if [[ -n $RELEASE_TAG ]]; then
+              kind=release
+              tag_args=(--tag "$RELEASE_TAG")
+            fi
+            python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" finish "$BILIBI_HISTORY_RUN_ID" "$kind" "$code" "${tag_args[@]}" || true
+            python3 "$BILIBI_TOOLS/scripts/build_history.py" "$PWD" show --json "$BILIBI_HISTORY_RUN_ID" > build/evidence/build-history.json || true
+          fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:

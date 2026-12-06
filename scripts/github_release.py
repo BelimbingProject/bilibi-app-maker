@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+import build_history
 import publish
 
 # How often to ask GitHub about the build, and how long it may take to start one.
@@ -226,24 +227,30 @@ def release(tools, root, repository, branch, tag, yes, draft=False):
     on_origin = remote_tag(root, tag) if tag else None
     if on_origin and on_origin != commit:
         raise ValueError(f'{tag} already exists on origin for commit {on_origin[:7]}. Choose a new release version.')
-    github_helper(tools, root)
-    if on_origin:
-        print(f'{tag} is already on origin for this commit; continuing that release.', flush=True)
-        if subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}'], cwd=root,
-                          stdout=subprocess.DEVNULL).returncode:
-            git(root, 'fetch', '--quiet', '--no-tags', 'origin', f'refs/tags/{tag}:refs/tags/{tag}')
-    else:
-        require_main_check(repository, branch, root)
-        tag = choose(root, commit, tag, yes)
-        publish.check_new_tag(tag, root)
-        publish.start_release(tag, root)
-    wait_for_build(repository, tag, commit)
-    if draft:
-        # Publishing is its own decision: a published release can never be changed.
-        print(f'{tag} is built and waits as a draft on GitHub; nothing is published. '
-              f'To publish it, run ./bilibi release --tag {tag}')
-        return
-    finish(repository, tag, root)
+    with build_history.run_context(root, 'release', release_tag=tag):
+        github_helper(tools, root)
+        if on_origin:
+            print(f'{tag} is already on origin for this commit; continuing that release.', flush=True)
+            if subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}'], cwd=root,
+                              stdout=subprocess.DEVNULL).returncode:
+                git(root, 'fetch', '--quiet', '--no-tags', 'origin', f'refs/tags/{tag}:refs/tags/{tag}')
+        else:
+            with build_history.stage_context(root, 'check-main', release_tag=tag):
+                require_main_check(repository, branch, root)
+            tag = choose(root, commit, tag, yes)
+            with build_history.stage_context(root, 'push-tag', outcome_phase='tag', release_tag=tag):
+                publish.check_new_tag(tag, root)
+                publish.start_release(tag, root)
+        with build_history.stage_context(root, 'wait-build', release_tag=tag):
+            wait_for_build(repository, tag, commit)
+        if draft:
+            build_history.record_outcome(root, 'draft', 'succeeded', release_tag=tag)
+            # Publishing is its own decision: a published release can never be changed.
+            print(f'{tag} is built and waits as a draft on GitHub; nothing is published. '
+                  f'To publish it, run ./bilibi release --tag {tag}')
+            return
+        with build_history.stage_context(root, 'finish-release', release_tag=tag):
+            finish(repository, tag, root)
 
 
 def repository_name(origin_url, pattern):

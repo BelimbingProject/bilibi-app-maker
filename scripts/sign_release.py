@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import build_history
 import publish
 
 
@@ -111,8 +112,11 @@ def main():
     parser.add_argument('--repository-id', type=int, required=True)
     parser.add_argument('--workflow', required=True)
     args = parser.parse_args()
+    root = Path(os.environ.get('BILIBI_TOOL_APPLICATION_ROOT', Path(__file__).resolve().parent.parent)).resolve()
     try:
-        sign(args)
+        with build_history.stage_context(root, 'sign', dist_dir=args.directory,
+                                         outcome_phase='signing', release_tag=args.tag):
+            sign(args)
     except ValueError as error:
         parser.error(str(error))
 
