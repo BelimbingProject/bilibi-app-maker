@@ -144,7 +144,7 @@ CI warns about a Rust file over 800 lines that is new or got longer in your pull
 
 ### Local build history
 
-`./bilibi builds` lists recent build, check, package and release attempts (`--limit N` changes how many). Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to any of those forms for structured output.
+`./bilibi builds` lists recent build, check, package and release attempts. Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to any of those forms for structured output.
 
 App Maker writes compact run and stage metadata to `.local/build-history.sqlite3` in the application checkout and keeps large Cargo timing HTML reports and optional trace logs on disk under `.local/build-reports/` (override with `BILIBI_BUILD_REPORTS`). Report retention is bounded independently of job log retention (`BILIBI_BUILD_HISTORY_KEEP_REPORTS`, default `20` runs, and `BILIBI_BUILD_HISTORY_MAX_REPORT_BYTES`, default `256 MiB`).
 

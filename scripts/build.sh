@@ -7,6 +7,13 @@ history="$root/scripts/build_history.py"
 if [[ -z ${BILIBI_HISTORY_RUN_ID:-} && ${1:-} != --history-child ]]; then
     exec python3 "$history" "$app_root" run build -- "$0" --history-child
 fi
+record_build_outcome() {
+    local rc=$?
+    if [[ -n ${BILIBI_HISTORY_RUN_ID:-} && ${BILIBI_BUILD_HISTORY:-} != off ]]; then
+        python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build_history; build_history.record_outcome(sys.argv[2], "build", "succeeded" if int(sys.argv[3]) == 0 else "failed")' "$root/scripts" "$app_root" "$rc" || true
+    fi
+}
+trap record_build_outcome EXIT
 stage() { python3 "$history" "$app_root" stage "$@"; }
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-${BILIBI_BUILD_DIR:-$app_root/build}/target}
 platform=${BILIBI_SOURCE_DIR:-$app_root/sources}/platform

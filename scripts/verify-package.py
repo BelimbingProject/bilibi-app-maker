@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prove packaging determinism by repackaging the same checked program."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,10 @@ def main():
             saved = Path(temp) / 'dist'
             (root / 'dist').rename(saved)
             try:
-                subprocess.run([sys.executable, str(tools / 'scripts/package.py'), *sys.argv[1:]], check=True)
+                env = os.environ.copy()
+                env[build_history.DB_PATH] = 'off'
+                env.pop(build_history.RUN_ID, None)
+                subprocess.run([sys.executable, str(tools / 'scripts/package.py'), *sys.argv[1:]], env=env, check=True)
                 after = verify_files(root / 'dist')
                 if before != after:
                     raise ValueError('Packaging the same checked bytes produced different asset digests')

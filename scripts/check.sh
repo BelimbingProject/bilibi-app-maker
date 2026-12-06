@@ -7,6 +7,13 @@ history="$root/scripts/build_history.py"
 if [[ -z ${BILIBI_HISTORY_RUN_ID:-} && ${1:-} != --history-child ]]; then
     exec python3 "$history" "$app_root" run check -- "$0" --history-child
 fi
+record_build_outcome() {
+    local rc=$?
+    if [[ -n ${BILIBI_HISTORY_RUN_ID:-} && ${BILIBI_BUILD_HISTORY:-} != off ]]; then
+        python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import build_history; build_history.record_outcome(sys.argv[2], "build", "succeeded" if int(sys.argv[3]) == 0 else "failed")' "$root/scripts" "$app_root" "$rc" || true
+    fi
+}
+trap record_build_outcome EXIT
 stage() { python3 "$history" "$app_root" stage "$@"; }
 # The development database is never an implicit check target.
 : "${BILIBI_CHECK_DATABASE_URL:?Set BILIBI_CHECK_DATABASE_URL to a separate empty disposable PostgreSQL 18 database}"

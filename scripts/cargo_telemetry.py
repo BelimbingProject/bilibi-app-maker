@@ -140,29 +140,65 @@ class FingerprintTracker:
         return self.first_dirty_reason or self.first_cold_reason
 
 
-def find_timing_report(target_dir, since_epoch):
-    """Return the newest Cargo timing HTML generated at or after since_epoch."""
+def snapshot_timings(target_dir):
+    """Snapshot existing Cargo timing HTML filenames and (mtime_ns, size) before a stage."""
+    if not target_dir:
+        return {}
+    timings_dir = Path(target_dir) / "cargo-timings"
+    if not timings_dir.is_dir():
+        return {}
+    seen = {}
+    try:
+        for path in timings_dir.iterdir():
+            if (path.name.startswith("cargo-timing") and path.name.endswith(".html")
+                    and path.is_file() and not path.is_symlink()):
+                st = path.stat()
+                seen[path.name] = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    return seen
+
+
+def find_timing_report(target_dir, since_epoch=None, previous=None):
+    """Return the newest Cargo timing HTML created or updated during the stage."""
     if not target_dir:
         return None
     timings_dir = Path(target_dir) / "cargo-timings"
     if not timings_dir.is_dir():
         return None
+
+    def is_fresh(path, st):
+        if previous is not None:
+            return previous.get(path.name) != (st.st_mtime_ns, st.st_size)
+        if since_epoch is not None:
+            return st.st_mtime >= since_epoch - 1.0
+        return True
+
     candidates = []
     try:
         for path in timings_dir.glob("cargo-timing-*.html"):
             if path.is_file() and not path.is_symlink():
-                mtime = path.stat().st_mtime
-                if mtime >= since_epoch - 1.0:
-                    candidates.append((mtime, path))
+                st = path.stat()
+                if is_fresh(path, st):
+                    candidates.append((st.st_mtime_ns, path))
         if not candidates:
             fallback = timings_dir / "cargo-timing.html"
             if fallback.is_file() and not fallback.is_symlink():
-                mtime = fallback.stat().st_mtime
-                if mtime >= since_epoch - 1.0:
-                    candidates.append((mtime, fallback))
+                st = fallback.stat()
+                if is_fresh(fallback, st):
+                    candidates.append((st.st_mtime_ns, fallback))
     except OSError:
         return None
     return max(candidates, key=lambda item: item[0])[1] if candidates else None
+
+
+def _safe_float(value, default=0.0):
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def parse_timings_html(html_text):
@@ -203,7 +239,7 @@ def parse_timings_html(html_text):
             for entry in sections:
                 if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], dict):
                     sec_name, bounds = entry[0], entry[1]
-                    sec_dur = max(0.0, float(bounds.get("end", 0)) - float(bounds.get("start", 0)))
+                    sec_dur = max(0.0, _safe_float(bounds.get("end")) - _safe_float(bounds.get("start")))
                     section_totals[sec_name] = round(section_totals.get(sec_name, 0.0) + sec_dur, 4)
                     unit_sections[sec_name] = round(sec_dur, 4)
         slowest.append({
@@ -215,7 +251,7 @@ def parse_timings_html(html_text):
             "duration_s": unit.get("duration"),
             **({"sections": unit_sections} if unit_sections else {}),
         })
-    slowest.sort(key=lambda item: float(item.get("duration_s") or 0.0), reverse=True)
+    slowest.sort(key=lambda item: _safe_float(item.get("duration_s")), reverse=True)
     return {
         "fresh_units": fresh,
         "dirty_units": dirty if dirty is not None else (len(units) if units_match else None),

@@ -66,21 +66,27 @@ def diagnostic_codes(chunk, found):
     cargo_telemetry.diagnostic_codes(chunk, found)
 
 
+def _resolve_path(root, raw, default_sub):
+    if not raw:
+        return Path(root) / default_sub
+    candidate = Path(raw)
+    return candidate if candidate.is_absolute() else (Path(root) / candidate).absolute()
+
+
 def location(root):
-    return Path(os.environ.get(DB_PATH) or Path(root) / ".local/build-history.sqlite3")
+    return _resolve_path(root, os.environ.get(DB_PATH), ".local/build-history.sqlite3")
 
 
 def reports_location(root):
     if os.environ.get(REPORTS_PATH):
-        return Path(os.environ[REPORTS_PATH])
+        return _resolve_path(root, os.environ[REPORTS_PATH], "")
     db = location(root).absolute()
     return db.parent / "build-reports" if db.name == "build-history.sqlite3" else db.with_suffix(".reports")
 
 
 def target_location(root):
-    root = Path(root)
-    build_dir = Path(os.environ.get("BILIBI_BUILD_DIR") or root / "build")
-    return Path(os.environ.get("CARGO_TARGET_DIR") or build_dir / "target")
+    build_dir = _resolve_path(root, os.environ.get("BILIBI_BUILD_DIR"), "build")
+    return _resolve_path(root, os.environ.get("CARGO_TARGET_DIR"), str(build_dir / "target"))
 
 
 def read_text(path):
@@ -125,7 +131,7 @@ def dir_bytes(path, timeout=2.0):
 
 
 def cache_sizes(root):
-    build_dir = Path(os.environ.get("BILIBI_BUILD_DIR") or Path(root) / "build")
+    build_dir = _resolve_path(root, os.environ.get("BILIBI_BUILD_DIR"), "build")
     sizes = {}
     for name in ("zig-cache", "zigbuild-cache", "npm-cache", "native-tools"):
         size = dir_bytes(build_dir / name, timeout=1.5)
@@ -197,15 +203,16 @@ def _trigger_and_runner(cgroup_path):
     return trigger, ("container" if in_container else "local-host")
 
 
-def _probe_version(*args):
+def _probe_version(*args, cwd=None):
     try:
-        res = subprocess.run(args, capture_output=True, text=True, timeout=1.0, check=False)
+        res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1.0, check=False)
         return res.stdout.strip().splitlines()[0] if res.returncode == 0 and res.stdout.strip() else None
     except (OSError, subprocess.TimeoutExpired):
         return None
 
 
-def _toolchain_info(root):
+def _toolchain_info(root, include_evidence=True, since_epoch=None):
+    root = Path(root)
     info = {}
     try:
         rust_toml = tomllib.loads(read_text(root / "rust-toolchain.toml"))
@@ -221,22 +228,26 @@ def _toolchain_info(root):
                 info[f"pinned_{key}"] = builder[key]
     except (ValueError, TypeError, AttributeError):
         pass
-    build_dir = Path(os.environ.get("BILIBI_BUILD_DIR") or root / "build")
-    for evidence_name in ("build-toolchain.json", "native-builder.json"):
-        text = read_text(build_dir / "evidence" / evidence_name)
-        if text:
+    if include_evidence:
+        build_dir = _resolve_path(root, os.environ.get("BILIBI_BUILD_DIR"), "build")
+        for evidence_name in ("build-toolchain.json", "native-builder.json"):
+            evidence_path = build_dir / "evidence" / evidence_name
             try:
-                loaded = json.loads(text)
-                for key in ("rustc", "node", "node_selection", "npm", "zig", "cargo_zigbuild"):
+                if not evidence_path.is_file():
+                    continue
+                if since_epoch is not None and evidence_path.stat().st_mtime < since_epoch - 1.0:
+                    continue
+                loaded = json.loads(evidence_path.read_text())
+                for key in ("rustc", "node", "node_selection", "npm", "zig", "cargo_zigbuild", "host", "host_glibc"):
                     if loaded.get(key) is not None:
                         info.setdefault(key, loaded[key])
-            except ValueError:
+            except (OSError, UnicodeError, ValueError, TypeError):
                 pass
-    if "rustc" not in info and (ver := _probe_version("rustc", "--version")):
+    if "rustc" not in info and (ver := _probe_version("rustc", "--version", cwd=root)):
         info["rustc"] = ver
-    if "cargo" not in info and (ver := _probe_version("cargo", "--version")):
+    if "cargo" not in info and (ver := _probe_version("cargo", "--version", cwd=root)):
         info["cargo"] = ver
-    if "node" not in info and (ver := _probe_version("node", "--version")):
+    if "node" not in info and (ver := _probe_version("node", "--version", cwd=root)):
         info["node"] = ver
     return info, builder
 
@@ -307,7 +318,7 @@ def _input_provenance(root):
     }
 
 
-def metadata(root, kind=None):
+def metadata(root, kind=None, include_evidence=False):
     root = Path(root)
     provenance = _input_provenance(root)
     sources = provenance["source_commits"]
@@ -333,7 +344,7 @@ def metadata(root, kind=None):
         affinity = None
     job = os.environ.get("BILIBI_JOB_ID", "")
     trigger, runner_type = _trigger_and_runner(cgroup)
-    toolchain, builder = _toolchain_info(root)
+    toolchain, builder = _toolchain_info(root, include_evidence=include_evidence)
     ws_disk = disk_stats(root)
     target_dir = target_location(root)
     tgt_disk = disk_stats(target_dir)
@@ -378,20 +389,23 @@ def refresh_snapshot(root, source_root=None, run_id=None):
     rid = run_id or os.environ.get(RUN_ID, "")
     if not RUN_ID_RE.fullmatch(rid):
         return
-    path = location(root).absolute()
-    if not path.is_file():
-        return
-    provenance = _input_provenance(source_root or root)
-
-    def update(db):
-        row = db.execute("SELECT snapshot FROM runs WHERE id=?", (rid,)).fetchone()
-        if not row:
+    try:
+        path = location(root).absolute()
+        if not path.is_file():
             return
-        snap = json.loads(row[0])
-        snap.update(provenance)
-        db.execute("UPDATE runs SET snapshot=? WHERE id=?", (json.dumps(snap), rid))
+        provenance = _input_provenance(source_root or root)
 
-    _run_with_db(path, update)
+        def update(db):
+            row = db.execute("SELECT snapshot FROM runs WHERE id=?", (rid,)).fetchone()
+            if not row:
+                return
+            snap = json.loads(row[0])
+            snap.update(provenance)
+            db.execute("UPDATE runs SET snapshot=? WHERE id=?", (json.dumps(snap), rid))
+
+        _run_with_db(path, update)
+    except Exception:
+        pass
 
 
 def _ensure_columns(db):
@@ -468,28 +482,31 @@ def record_outcome(root, phase, status, release_tag=None, dist_dir=None, run_id=
     rid = run_id or os.environ.get(RUN_ID, "")
     if not RUN_ID_RE.fullmatch(rid):
         return
-    path = location(root).absolute()
-    if not path.is_file():
-        return
-
-    def update(db):
-        row = db.execute("SELECT release_tag, outcomes FROM runs WHERE id=?", (rid,)).fetchone()
-        if not row:
+    try:
+        path = location(root).absolute()
+        if not path.is_file():
             return
-        current_tag, raw_outcomes = row
-        try:
-            outcomes = json.loads(raw_outcomes) if raw_outcomes else {}
-        except ValueError:
-            outcomes = {}
-        outcomes[phase] = status
-        evidence = _dist_evidence(dist_dir)
-        if evidence:
-            outcomes.update(evidence)
-        tag = release_tag or current_tag
-        db.execute("UPDATE runs SET release_tag=?, outcomes=? WHERE id=?",
-                   (tag, json.dumps(outcomes, sort_keys=True), rid))
 
-    _run_with_db(path, update)
+        def update(db):
+            row = db.execute("SELECT release_tag, outcomes FROM runs WHERE id=?", (rid,)).fetchone()
+            if not row:
+                return
+            current_tag, raw_outcomes = row
+            try:
+                outcomes = json.loads(raw_outcomes) if raw_outcomes else {}
+            except ValueError:
+                outcomes = {}
+            outcomes[phase] = status
+            evidence = _dist_evidence(dist_dir)
+            if evidence:
+                outcomes.update(evidence)
+            tag = release_tag or current_tag
+            db.execute("UPDATE runs SET release_tag=?, outcomes=? WHERE id=?",
+                       (tag, json.dumps(outcomes, sort_keys=True), rid))
+
+        _run_with_db(path, update)
+    except Exception:
+        pass
 
 
 def execute(command, env, found=None, tracker=None):
@@ -502,13 +519,22 @@ def execute(command, env, found=None, tracker=None):
             with subprocess.Popen(command, env=env, stderr=subprocess.PIPE) as child:
                 overlap = b""
                 for raw_line in iter(child.stderr.readline, b""):
-                    emit = tracker.process_line(raw_line) if tracker is not None else raw_line
+                    emit = raw_line
+                    if tracker is not None:
+                        try:
+                            emit = tracker.process_line(raw_line)
+                        except Exception:
+                            tracker = None
+                            emit = raw_line
                     if emit:
                         sys.stderr.buffer.write(emit)
                         sys.stderr.buffer.flush()
                     if found is not None:
-                        cargo_telemetry.diagnostic_codes(overlap + raw_line, found)
-                        overlap = (overlap + raw_line)[-256:]
+                        try:
+                            cargo_telemetry.diagnostic_codes(overlap + raw_line, found)
+                            overlap = (overlap + raw_line)[-256:]
+                        except Exception:
+                            found = None
                 status = child.wait()
         return 128 - status if status < 0 else status
     except KeyboardInterrupt:
@@ -518,30 +544,22 @@ def execute(command, env, found=None, tracker=None):
         return 127 if isinstance(error, FileNotFoundError) else 126
 
 
-def _finalize_run_outcomes(path, run_id, kind, status, release_tag=None):
-    def update(db):
-        row = db.execute("SELECT release_tag, outcomes FROM runs WHERE id=?", (run_id,)).fetchone()
-        if not row:
-            return
-        current_tag, raw_outcomes = row
-        try:
-            outcomes = json.loads(raw_outcomes) if raw_outcomes else {}
-        except ValueError:
-            outcomes = {}
-        phase = "build" if kind in ("build", "check") else kind
-        outcomes.setdefault(phase, "succeeded" if status == 0 else "failed")
-        failed = db.execute(
-            "SELECT name, failure_kind FROM stages WHERE run_id=? AND exit_code IS NOT NULL AND exit_code != 0 ORDER BY id LIMIT 1",
-            (run_id,),
-        ).fetchone()
-        if failed:
-            outcomes["failed_stage"] = failed[0]
-            if failed[1]:
-                outcomes["failed_stage_kind"] = failed[1]
-        db.execute("UPDATE runs SET release_tag=?, outcomes=? WHERE id=?",
-                   (release_tag or current_tag, json.dumps(outcomes, sort_keys=True), run_id))
-
-    _run_with_db(path, update)
+def _build_final_outcomes(db, run_id, kind, status, raw_outcomes):
+    try:
+        outcomes = json.loads(raw_outcomes) if raw_outcomes else {}
+    except ValueError:
+        outcomes = {}
+    phase = "build" if kind in ("build", "check") else kind
+    outcomes.setdefault(phase, "succeeded" if status == 0 else "failed")
+    failed = db.execute(
+        "SELECT name, failure_kind FROM stages WHERE run_id=? AND exit_code IS NOT NULL AND exit_code != 0 ORDER BY id LIMIT 1",
+        (run_id,),
+    ).fetchone()
+    if failed:
+        outcomes["failed_stage"] = failed[0]
+        if failed[1]:
+            outcomes["failed_stage_kind"] = failed[1]
+    return outcomes
 
 
 def start_run(root, label, release_tag=None):
@@ -549,34 +567,59 @@ def start_run(root, label, release_tag=None):
     if env.get(DB_PATH) == "off":
         env.pop(RUN_ID, None)
         return None, env, time.time(), time.monotonic()
-    path = location(root).absolute()
     started, began = time.time(), time.monotonic()
     env.pop(RUN_ID, None)
     run_id = None
-    if LABEL_RE.fullmatch(label):
-        candidate = uuid.uuid4().hex
-        if write(path, "INSERT INTO runs(id, kind, started, elapsed, exit_code, snapshot, release_tag) VALUES (?, ?, ?, NULL, NULL, ?, ?)",
-                 (candidate, label, started, json.dumps(metadata(root, kind=label)), release_tag), initialize=True) is not None:
-            run_id = candidate
-            env.update({RUN_ID: run_id, DB_PATH: str(path)})
+    try:
+        path = location(root).absolute()
+        if LABEL_RE.fullmatch(label):
+            candidate = uuid.uuid4().hex
+            if write(path, "INSERT INTO runs(id, kind, started, elapsed, exit_code, snapshot, release_tag) VALUES (?, ?, ?, NULL, NULL, ?, ?)",
+                     (candidate, label, started, json.dumps(metadata(root, kind=label, include_evidence=False)), release_tag), initialize=True) is not None:
+                run_id = candidate
+                env.update({RUN_ID: run_id, DB_PATH: str(path)})
+                if env.get(REPORTS_PATH):
+                    env[REPORTS_PATH] = str(reports_location(root).absolute())
+    except Exception:
+        print("Build history unavailable; continuing without this telemetry.", file=sys.stderr)
+        env.pop(RUN_ID, None)
+        run_id = None
     return run_id, env, started, began
 
 
 def finish_run(root, run_id, label, status, began=None, release_tag=None):
     if not run_id:
         return
-    path = location(root).absolute()
-    ended = time.time()
-    if began is not None:
-        elapsed = time.monotonic() - began
-    else:
-        elapsed = _run_with_db(path, lambda db: (
-            max(0.0, ended - row[0])
-            if (row := db.execute("SELECT started FROM runs WHERE id=?", (run_id,)).fetchone()) else None
-        ))
-    write(path, "UPDATE runs SET elapsed=?, exit_code=?, ended=? WHERE id=?",
-          (elapsed, status, ended, run_id))
-    _finalize_run_outcomes(path, run_id, label, status, release_tag=release_tag)
+    try:
+        path = location(root).absolute()
+        ended = time.time()
+
+        def update(db):
+            row = db.execute("SELECT started, snapshot, release_tag, outcomes FROM runs WHERE id=?", (run_id,)).fetchone()
+            if not row:
+                return
+            started, raw_snap, current_tag, raw_outcomes = row
+            elapsed = time.monotonic() - began if began is not None else max(0.0, ended - started)
+            try:
+                snap = json.loads(raw_snap) if raw_snap else {}
+            except ValueError:
+                snap = {}
+            toolchain, builder = _toolchain_info(root, include_evidence=True, since_epoch=started)
+            snap["toolchain"] = toolchain
+            if builder.get("target"):
+                snap["target"] = builder["target"]
+            if builder.get("glibc") is not None:
+                snap["glibc"] = builder["glibc"]
+            outcomes = _build_final_outcomes(db, run_id, label, status, raw_outcomes)
+            db.execute(
+                "UPDATE runs SET elapsed=?, exit_code=?, ended=?, snapshot=?, release_tag=?, outcomes=? WHERE id=?",
+                (elapsed, status, ended, json.dumps(snap), release_tag or current_tag,
+                 json.dumps(outcomes, sort_keys=True), run_id),
+            )
+
+        _run_with_db(path, update)
+    except Exception:
+        pass
 
 
 @contextlib.contextmanager
@@ -589,9 +632,12 @@ def run_context(root, label, release_tag=None):
     status = 0
     old_run = os.environ.get(RUN_ID)
     old_db = os.environ.get(DB_PATH)
+    old_reports = os.environ.get(REPORTS_PATH)
     if run_id:
         os.environ[RUN_ID] = run_id
         os.environ[DB_PATH] = env[DB_PATH]
+        if REPORTS_PATH in env:
+            os.environ[REPORTS_PATH] = env[REPORTS_PATH]
     try:
         yield env
     except SystemExit as exc:
@@ -614,6 +660,10 @@ def run_context(root, label, release_tag=None):
             os.environ.pop(DB_PATH, None)
         else:
             os.environ[DB_PATH] = old_db
+        if old_reports is None:
+            os.environ.pop(REPORTS_PATH, None)
+        else:
+            os.environ[REPORTS_PATH] = old_reports
 
 
 @contextlib.contextmanager
@@ -624,15 +674,21 @@ def stage_context(root, label, dist_dir=None, outcome_phase=None, release_tag=No
         return
     owns_run = not RUN_ID_RE.fullmatch(os.environ.get(RUN_ID, ""))
     with (run_context(root, label, release_tag=release_tag) if owns_run else contextlib.nullcontext()):
-        path = location(root).absolute()
-        rid = os.environ.get(RUN_ID, "")
-        started, began = time.time(), time.monotonic()
-        free_before = free_bytes(root)
+        path = None
         row = None
-        if RUN_ID_RE.fullmatch(rid):
-            row = write(path, "INSERT INTO stages(run_id,name,started,free_before_bytes) VALUES (?,?,?,?)",
-                        (rid, label, started, free_before))
-        r_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        r_before = None
+        started, began = time.time(), time.monotonic()
+        try:
+            path = location(root).absolute()
+            rid = os.environ.get(RUN_ID, "")
+            free_before = free_bytes(root)
+            if RUN_ID_RE.fullmatch(rid):
+                row = write(path, "INSERT INTO stages(run_id,name,started,free_before_bytes) VALUES (?,?,?,?)",
+                            (rid, label, started, free_before))
+            r_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        except Exception:
+            row = None
+            r_before = None
         status = 0
         try:
             yield
@@ -647,22 +703,28 @@ def stage_context(root, label, dist_dir=None, outcome_phase=None, release_tag=No
             status = 1
             raise
         finally:
-            if row is not None:
-                r_after = resource.getrusage(resource.RUSAGE_CHILDREN)
-                user_cpu = max(0.0, r_after.ru_utime - r_before.ru_utime)
-                system_cpu = max(0.0, r_after.ru_stime - r_before.ru_stime)
-                io_in = max(0, getattr(r_after, "ru_inblock", 0) - getattr(r_before, "ru_inblock", 0))
-                io_out = max(0, getattr(r_after, "ru_oublock", 0) - getattr(r_before, "ru_oublock", 0))
-                artifact = dir_bytes(dist_dir, timeout=1.5) if (dist_dir and label in ARTIFACT_MEASURED_STAGES) else None
-                _, failure_kind = cargo_telemetry.classify_diagnostics((), label, status)
-                write(path, """UPDATE stages SET elapsed=?, ended=?, exit_code=?, user_cpu=?, system_cpu=?,
-                               cgroup_peak_bytes=?, io_in_blocks=?, io_out_blocks=?, free_after_bytes=?,
-                               artifact_bytes=?, failure_kind=? WHERE id=?""",
-                      (time.monotonic() - began, time.time(), status, user_cpu, system_cpu,
-                       _cgroup_peak_bytes(), io_in, io_out, free_bytes(root), artifact, failure_kind, row))
+            if row is not None and path is not None and r_before is not None:
+                try:
+                    r_after = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    user_cpu = max(0.0, r_after.ru_utime - r_before.ru_utime)
+                    system_cpu = max(0.0, r_after.ru_stime - r_before.ru_stime)
+                    io_in = max(0, getattr(r_after, "ru_inblock", 0) - getattr(r_before, "ru_inblock", 0))
+                    io_out = max(0, getattr(r_after, "ru_oublock", 0) - getattr(r_before, "ru_oublock", 0))
+                    artifact = dir_bytes(dist_dir, timeout=1.5) if (dist_dir and label in ARTIFACT_MEASURED_STAGES) else None
+                    _, failure_kind = cargo_telemetry.classify_diagnostics((), label, status)
+                    write(path, """UPDATE stages SET elapsed=?, ended=?, exit_code=?, user_cpu=?, system_cpu=?,
+                                   cgroup_peak_bytes=?, io_in_blocks=?, io_out_blocks=?, free_after_bytes=?,
+                                   artifact_bytes=?, failure_kind=? WHERE id=?""",
+                          (time.monotonic() - began, time.time(), status, user_cpu, system_cpu,
+                           _cgroup_peak_bytes(), io_in, io_out, free_bytes(root), artifact, failure_kind, row))
+                except Exception:
+                    pass
             if outcome_phase:
-                record_outcome(root, outcome_phase, "succeeded" if status == 0 else "failed",
-                               release_tag=release_tag, dist_dir=dist_dir if status == 0 else None)
+                try:
+                    record_outcome(root, outcome_phase, "succeeded" if status == 0 else "failed",
+                                   release_tag=release_tag, dist_dir=dist_dir if status == 0 else None)
+                except Exception:
+                    pass
 
 
 def record(root, mode, label, command, release_tag=None):
@@ -670,7 +732,6 @@ def record(root, mode, label, command, release_tag=None):
     if env.get(DB_PATH) == "off":
         env.pop(RUN_ID, None)
         return execute(command, env)
-    path = location(root).absolute()
     if mode == "run":
         run_id, env, _started, began = start_run(root, label, release_tag=release_tag)
         status = execute(command, env)
@@ -678,69 +739,88 @@ def record(root, mode, label, command, release_tag=None):
         return status
 
     started, began = time.time(), time.monotonic()
-    free_before = free_bytes(root)
-    target_dir = target_location(root) if label in TARGET_MEASURED_STAGES else None
-    target_before = dir_bytes(target_dir, timeout=1.5) if target_dir else None
+    path = None
+    target_dir = None
     row = None
-    rid = env.get(RUN_ID, "")
-    if LABEL_RE.fullmatch(label) and RUN_ID_RE.fullmatch(rid):
-        row = write(path, "INSERT INTO stages(run_id,name,started,free_before_bytes,target_before_bytes) VALUES (?,?,?,?,?)",
-                    (rid, label, started, free_before, target_before))
-    found = set() if row is not None and label in DIAGNOSTIC_STAGES else None
+    found = None
     tracker = None
-    if row is not None and label in CARGO_STAGES:
-        injected = False
-        if "CARGO_LOG" not in env:
-            env["CARGO_LOG"] = cargo_telemetry.CARGO_FINGERPRINT_LOG
-            injected = True
-        keep_trace = env.get("BILIBI_BUILD_TRACE") == "1"
-        tracker = cargo_telemetry.FingerprintTracker(
-            strip_injected=injected and not keep_trace,
-            keep_trace=keep_trace,
-            root=root,
-            target_dir=target_dir,
-        )
-    r_before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    status = execute(command, env, found=found, tracker=tracker)
-    if row is not None:
-        r_after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        rss = r_after.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-        user_cpu = max(0.0, r_after.ru_utime - r_before.ru_utime)
-        system_cpu = max(0.0, r_after.ru_stime - r_before.ru_stime)
-        io_in = max(0, getattr(r_after, "ru_inblock", 0) - getattr(r_before, "ru_inblock", 0))
-        io_out = max(0, getattr(r_after, "ru_oublock", 0) - getattr(r_before, "ru_oublock", 0))
-        codes, failure_kind = cargo_telemetry.classify_diagnostics(found or (), label, status)
-        cargo_json = None
-        if label in CARGO_STAGES:
-            summary = {}
-            report_html = cargo_telemetry.find_timing_report(target_dir, started)
-            if report_html is not None:
-                parsed = cargo_telemetry.parse_timings_html(read_text(report_html))
-                summary.update(parsed)
-            if tracker is not None and tracker.summary_reason():
-                summary["first_dirty_reason"] = tracker.summary_reason()
-            report_rel, trace_rel = cargo_telemetry.save_report_and_trace(
-                reports_location(root), rid, label,
-                timing_html_path=report_html,
-                trace_lines=tracker.trace_lines if tracker else None,
+    previous_timings = None
+    r_before = None
+    stage_env = env.copy()
+    rid = env.get(RUN_ID, "")
+    try:
+        path = location(root).absolute()
+        free_before = free_bytes(root)
+        target_dir = target_location(root) if label in TARGET_MEASURED_STAGES else None
+        target_before = dir_bytes(target_dir, timeout=1.5) if target_dir else None
+        if LABEL_RE.fullmatch(label) and RUN_ID_RE.fullmatch(rid):
+            row = write(path, "INSERT INTO stages(run_id,name,started,free_before_bytes,target_before_bytes) VALUES (?,?,?,?,?)",
+                        (rid, label, started, free_before, target_before))
+        found = set() if row is not None and label in DIAGNOSTIC_STAGES else None
+        if row is not None and label in CARGO_STAGES:
+            previous_timings = cargo_telemetry.snapshot_timings(target_dir)
+            injected = False
+            if "CARGO_LOG" not in stage_env:
+                stage_env["CARGO_LOG"] = cargo_telemetry.CARGO_FINGERPRINT_LOG
+                injected = True
+            keep_trace = stage_env.get("BILIBI_BUILD_TRACE") == "1"
+            tracker = cargo_telemetry.FingerprintTracker(
+                strip_injected=injected and not keep_trace,
+                keep_trace=keep_trace,
+                root=root,
+                target_dir=target_dir,
             )
-            if report_rel:
-                summary["report_path"] = report_rel
-            if trace_rel:
-                summary["trace_path"] = trace_rel
-            if summary:
-                cargo_json = json.dumps(summary, sort_keys=True)
-        target_after = dir_bytes(target_dir, timeout=1.5) if target_dir else None
-        cache_after = cache_sizes(root) if label in ("install-assets", "compile-release", "package") else None
-        dist_size = dir_bytes(Path(root) / "dist", timeout=1.5) if label in ARTIFACT_MEASURED_STAGES else None
-        write(path, """UPDATE stages SET elapsed=?, ended=?, exit_code=?, user_cpu=?,
-                       system_cpu=?, peak_rss_bytes=?, cgroup_peak_bytes=?, io_in_blocks=?, io_out_blocks=?,
-                       free_after_bytes=?, target_after_bytes=?, cache_after_bytes=?, artifact_bytes=?,
-                       diagnostic_codes=?, failure_kind=?, cargo_summary=? WHERE id=?""",
-              (time.monotonic() - began, time.time(), status, user_cpu, system_cpu,
-               rss or None, _cgroup_peak_bytes(), io_in, io_out,
-               free_bytes(root), target_after, cache_after, dist_size,
-               json.dumps(codes) if found is not None else None, failure_kind, cargo_json, row))
+        r_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    except Exception:
+        row = None
+        found = None
+        tracker = None
+        previous_timings = None
+        r_before = None
+        stage_env = env
+    status = execute(command, stage_env, found=found, tracker=tracker)
+    if row is not None and path is not None and r_before is not None:
+        try:
+            r_after = resource.getrusage(resource.RUSAGE_CHILDREN)
+            rss = r_after.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+            user_cpu = max(0.0, r_after.ru_utime - r_before.ru_utime)
+            system_cpu = max(0.0, r_after.ru_stime - r_before.ru_stime)
+            io_in = max(0, getattr(r_after, "ru_inblock", 0) - getattr(r_before, "ru_inblock", 0))
+            io_out = max(0, getattr(r_after, "ru_oublock", 0) - getattr(r_before, "ru_oublock", 0))
+            codes, failure_kind = cargo_telemetry.classify_diagnostics(found or (), label, status)
+            cargo_json = None
+            if label in CARGO_STAGES:
+                summary = {}
+                report_html = cargo_telemetry.find_timing_report(target_dir, started, previous=previous_timings)
+                if report_html is not None:
+                    parsed = cargo_telemetry.parse_timings_html(read_text(report_html))
+                    summary.update(parsed)
+                if tracker is not None and tracker.summary_reason():
+                    summary["first_dirty_reason"] = tracker.summary_reason()
+                report_rel, trace_rel = cargo_telemetry.save_report_and_trace(
+                    reports_location(root), rid, label,
+                    timing_html_path=report_html,
+                    trace_lines=tracker.trace_lines if tracker else None,
+                )
+                if report_rel:
+                    summary["report_path"] = report_rel
+                if trace_rel:
+                    summary["trace_path"] = trace_rel
+                if summary:
+                    cargo_json = json.dumps(summary, sort_keys=True)
+            target_after = dir_bytes(target_dir, timeout=1.5) if target_dir else None
+            cache_after = cache_sizes(root) if label in ("install-assets", "compile-release", "package") else None
+            dist_size = dir_bytes(Path(root) / "dist", timeout=1.5) if label in ARTIFACT_MEASURED_STAGES else None
+            write(path, """UPDATE stages SET elapsed=?, ended=?, exit_code=?, user_cpu=?,
+                           system_cpu=?, peak_rss_bytes=?, cgroup_peak_bytes=?, io_in_blocks=?, io_out_blocks=?,
+                           free_after_bytes=?, target_after_bytes=?, cache_after_bytes=?, artifact_bytes=?,
+                           diagnostic_codes=?, failure_kind=?, cargo_summary=? WHERE id=?""",
+                  (time.monotonic() - began, time.time(), status, user_cpu, system_cpu,
+                   rss or None, _cgroup_peak_bytes(), io_in, io_out,
+                   free_bytes(root), target_after, cache_after, dist_size,
+                   json.dumps(codes) if found is not None else None, failure_kind, cargo_json, row))
+        except Exception:
+            pass
     return status
 
 
@@ -802,9 +882,9 @@ def compare(root, run_a, run_b):
     return build_compare.compare_runs(build_compare.find_run(rows, run_a), build_compare.find_run(rows, run_b))
 
 
-def show(root, as_json=False, run_id=None, limit=20):
+def show(root, as_json=False, run_id=None):
     try:
-        rows = read(root, limit=None if run_id else limit)
+        rows = read(root, limit=None if run_id else 20)
     except (OSError, ValueError, sqlite3.Error) as error:
         raise ValueError("Cannot read the local build history.") from error
     if run_id:
@@ -824,7 +904,7 @@ def show_compare(root, run_a, run_b, as_json=False):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
-    if len(argv) >= 2 and argv[1] in ("begin", "finish", "outcome", "show", "compare"):
+    if len(argv) >= 2 and argv[1] in ("begin", "finish", "show", "compare"):
         root = Path(argv[0])
         sub = argv[1]
         if sub == "begin":
@@ -838,6 +918,8 @@ def main(argv=None):
                 if args.github_env:
                     with args.github_env.open("a", encoding="utf-8") as stream:
                         stream.write(f"{RUN_ID}={run_id}\n{DB_PATH}={env[DB_PATH]}\n")
+                        if REPORTS_PATH in env:
+                            stream.write(f"{REPORTS_PATH}={env[REPORTS_PATH]}\n")
                 else:
                     print(run_id)
             return 0
@@ -851,22 +933,12 @@ def main(argv=None):
             if RUN_ID_RE.fullmatch(args.run_id) and os.environ.get(DB_PATH) != "off":
                 finish_run(root, args.run_id, args.label, args.exit_code, release_tag=args.tag)
             return 0
-        if sub == "outcome":
-            p = argparse.ArgumentParser(description=__doc__)
-            p.add_argument("phase")
-            p.add_argument("status")
-            p.add_argument("--tag")
-            p.add_argument("--dist")
-            args = p.parse_args(argv[2:])
-            record_outcome(root, args.phase, args.status, release_tag=args.tag, dist_dir=args.dist)
-            return 0
         if sub == "show":
             p = argparse.ArgumentParser(description=__doc__)
             p.add_argument("--json", action="store_true")
-            p.add_argument("--limit", type=int, default=20)
             p.add_argument("run_id", nargs="?")
             args = p.parse_args(argv[2:])
-            show(root, as_json=args.json, run_id=args.run_id, limit=args.limit)
+            show(root, as_json=args.json, run_id=args.run_id)
             return 0
         if sub == "compare":
             p = argparse.ArgumentParser(description=__doc__)

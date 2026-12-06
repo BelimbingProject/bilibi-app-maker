@@ -1143,7 +1143,6 @@ def main():
     parser.add_argument('--background', action='store_true', help='start: run as a background job')
     parser.add_argument('--json', action='store_true', help='status, jobs, builds, insight: print data for a program')
     parser.add_argument('--compare', nargs=2, metavar=('ID1', 'ID2'), help='builds: compare two build run IDs')
-    parser.add_argument('--limit', type=int, default=20, help='builds: how many runs to list (default 20)')
     parser.add_argument('--lines', type=int, default=200, help='logs: how many lines to show (default 200)')
     parser.add_argument('--server', action='append', help='connect-servers: user@host[:/path/to/install-server.sh]; '
                         'repeat for each server')
@@ -1160,8 +1159,6 @@ def main():
         parser.error('--json is only for ./bilibi status, jobs, builds and insight')
     if args.compare is not None and args.command != 'builds':
         parser.error('--compare is only for ./bilibi builds')
-    if args.limit != 20 and args.command != 'builds':
-        parser.error('--limit is only for ./bilibi builds')
     if args.command == 'builds' and args.compare is not None and args.component is not None:
         parser.error('Use either ./bilibi builds <id> or ./bilibi builds --compare <id1> <id2>')
     if args.preview and args.command not in previews.OPERATIONS:
@@ -1268,7 +1265,7 @@ def main():
         if args.compare is not None:
             build_history.show_compare(ROOT, args.compare[0], args.compare[1], args.json)
         else:
-            build_history.show(ROOT, args.json, run_id=args.component, limit=args.limit)
+            build_history.show(ROOT, args.json, run_id=args.component)
         return
     if args.command == 'jobs':
         show_jobs(args.json)

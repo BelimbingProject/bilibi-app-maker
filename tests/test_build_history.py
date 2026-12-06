@@ -1,4 +1,5 @@
 import contextlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/build_history.py"
@@ -293,6 +296,132 @@ class BuildHistoryTest(unittest.TestCase):
         self.assertIsNone(row["elapsed"])
         self.assertIsNone(row["exit_code"])
         self.assertEqual(row["outcome"], "unfinished")
+
+    def test_toolchain_refreshed_at_finish_and_ignores_stale_evidence(self):
+        evidence = self.root / "build/evidence"
+        evidence.mkdir(parents=True)
+        stale = evidence / "build-toolchain.json"
+        stale.write_text(json.dumps({"rustc": "rustc 0.0.0-stale"}))
+        old_time = time.time() - 3600
+        os.utime(stale, (old_time, old_time))
+
+        run_id, env, _started, began = build_history.start_run(self.root, "check")
+        initial, = self.rows()
+        self.assertNotEqual(initial["snapshot"]["toolchain"].get("rustc"), "rustc 0.0.0-stale")
+
+        fresh = {
+            "rustc": "rustc 1.90.0",
+            "node": "v24.6.0",
+            "node_selection": "pinned",
+            "npm": "10.9.0",
+            "zig": "0.14.0",
+            "cargo_zigbuild": "cargo-zigbuild 0.19.8",
+            "host": "Linux-test-x86_64",
+            "host_glibc": ["glibc", "2.39"],
+        }
+        (evidence / "native-builder.json").write_text(json.dumps(fresh))
+        build_history.finish_run(self.root, run_id, "check", 0, began)
+        finished, = self.rows()
+        toolchain = finished["snapshot"]["toolchain"]
+        for key, value in fresh.items():
+            self.assertEqual(toolchain[key], value)
+
+    def test_timing_report_does_not_leak_across_stages(self):
+        timings_dir = self.root / "build/target/cargo-timings"
+        timings_dir.mkdir(parents=True)
+        (timings_dir / "cargo-timing-20261206T000000Z-prev.html").write_text(SAMPLE_TIMING_HTML)
+
+        failing = self.cmd("stage", "compile-release", sys.executable, "-c", "raise SystemExit(2)")
+        result = self.run_command(*self.cmd("run", "check", *failing))
+        self.assertEqual(result.returncode, 2)
+        row, = self.rows()
+        self.assertIsNone(row["stages"][0]["cargo"])
+
+    def test_collection_errors_do_not_fail_build_or_mask_exit_code(self):
+        malformed_html = """
+        <script>const UNIT_DATA = [{"name": "a", "duration": null, "sections": [["fe", {"start": null, "end": "bad"}]]}];</script>
+        """
+        parsed = cargo_telemetry.parse_timings_html(malformed_html)
+        self.assertEqual(parsed["compiled_packages"], ["a"])
+
+        with mock.patch.object(build_history, "metadata", side_effect=RuntimeError("boom")):
+            code = build_history.record(self.root, "run", "check", [sys.executable, "-c", "raise SystemExit(6)"])
+        self.assertEqual(code, 6)
+
+        run_id, env, _started, began = build_history.start_run(self.root, "check")
+        try:
+            with mock.patch.dict(os.environ, {build_history.RUN_ID: run_id, build_history.DB_PATH: env[build_history.DB_PATH]}):
+                with mock.patch.object(cargo_telemetry, "parse_timings_html", side_effect=RuntimeError("boom")):
+                    timings_dir = self.root / "build/target/cargo-timings"
+                    timings_dir.mkdir(parents=True, exist_ok=True)
+                    child = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text('<html></html>')"
+                    code = build_history.record(
+                        self.root, "stage", "compile-release",
+                        [sys.executable, "-c", child, str(timings_dir / "cargo-timing-new.html")],
+                    )
+        finally:
+            build_history.finish_run(self.root, run_id, "check", 0, began)
+        self.assertEqual(code, 0)
+
+    def test_relative_reports_path_resolves_against_root_after_cd(self):
+        with mock.patch.dict(os.environ, {build_history.REPORTS_PATH: "custom-reports", build_history.DB_PATH: ""}):
+            run_id, env, _started, began = build_history.start_run(self.root, "check")
+            try:
+                self.assertEqual(env[build_history.REPORTS_PATH], str((self.root / "custom-reports").absolute()))
+                sub = self.root / "sources/platform"
+                sub.mkdir(parents=True)
+                old_cwd = os.getcwd()
+                try:
+                    os.chdir(sub)
+                    self.assertEqual(build_history.reports_location(self.root), (self.root / "custom-reports").absolute())
+                finally:
+                    os.chdir(old_cwd)
+            finally:
+                build_history.finish_run(self.root, run_id, "check", 0, began)
+
+    def test_verify_package_isolates_repackaging_from_active_telemetry(self):
+        (self.root / "dist").mkdir()
+        (self.root / "build").mkdir()
+        (self.root / "dist/SHA256SUMS").write_text("")
+        spec = importlib.util.spec_from_file_location("verify_package_under_test", ROOT / "scripts/verify-package.py")
+        verify_package = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(os.environ, {"BILIBI_TOOL_APPLICATION_ROOT": str(self.root)}):
+            spec.loader.exec_module(verify_package)
+        verify_package.recipe.ROOT = self.root
+        verify_package.recipe.BUILD = self.root / "build"
+
+        run_id, env, _started, began = build_history.start_run(self.root, "release", release_tag="setup-v1.0.0")
+        with mock.patch.dict(os.environ, {build_history.RUN_ID: run_id, build_history.DB_PATH: env[build_history.DB_PATH]}):
+            build_history.record_outcome(self.root, "package", "succeeded", release_tag="setup-v1.0.0")
+
+            orig_run = subprocess.run
+
+            def fake_run(cmd, **kwargs):
+                if any("package.py" in str(arg) for arg in cmd):
+                    child_env = kwargs.get("env") or {}
+                    self.assertEqual(child_env.get(build_history.DB_PATH), "off")
+                    self.assertNotIn(build_history.RUN_ID, child_env)
+                    with mock.patch.dict(os.environ, child_env, clear=True):
+                        with build_history.stage_context(self.root, "package", outcome_phase="package"):
+                            raise RuntimeError("repackaging failed")
+                return orig_run(cmd, **kwargs)
+
+            with mock.patch.object(verify_package.subprocess, "run", side_effect=fake_run):
+                with mock.patch.object(sys, "argv", ["verify-package.py", "--tag", "setup-v1.0.0", "--repository", "o/r"]):
+                    with self.assertRaises(RuntimeError):
+                        verify_package.main()
+        build_history.finish_run(self.root, run_id, "release", 1, began, release_tag="setup-v1.0.0")
+
+        row, = self.rows()
+        self.assertEqual([s["name"] for s in row["stages"]], ["verify-package"])
+        self.assertEqual(row["outcomes"]["package"], "succeeded")
+        self.assertEqual(row["outcomes"]["verification"], "failed")
+
+    def test_removed_outcome_subcommand_and_limit_flag(self):
+        for args in (["show", "--limit", "5"], ["outcome", "build", "succeeded"]):
+            res = subprocess.run([sys.executable, str(SCRIPT), str(self.root), *args],
+                                 env=self.env, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
 
 
 if __name__ == "__main__":
