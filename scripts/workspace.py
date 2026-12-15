@@ -86,7 +86,9 @@ def moved_notice():
 
 def current_state():
     """This copy as data, read without changing anything; see app_state.state()."""
-    return app_state.state(ROOT, PLATFORM, repositories, lambda: recipe.recipe()[1])
+    state = app_state.state(ROOT, PLATFORM, repositories, lambda: recipe.recipe()[1])
+    state['last_good_build'] = build_history.last_good_build(ROOT)
+    return state
 
 
 def unsaved_refusal(names):
@@ -127,6 +129,8 @@ def status():
     running = app_state.run_state(ROOT, PLATFORM)['state']
     where = app_state.address(ROOT, PLATFORM)['url']
     print(f'\nRun: {running}' + (f' at {where}' if running != 'stopped' else f'; ./bilibi start serves {where}'))
+    if last_build := build_history.last_good_build(ROOT):
+        print(last_build)
 
 
 def hooks():
@@ -1143,6 +1147,8 @@ def main():
     parser.add_argument('--background', action='store_true', help='start: run as a background job')
     parser.add_argument('--json', action='store_true', help='status, jobs, builds, insight: print data for a program')
     parser.add_argument('--compare', nargs=2, metavar=('ID1', 'ID2'), help='builds: compare two build run IDs')
+    parser.add_argument('--html', action='store_true', help='builds: write the pipeline grid to one HTML file '
+                        'under .local/build-reports/')
     parser.add_argument('--lines', type=int, default=200, help='logs: how many lines to show (default 200)')
     parser.add_argument('--server', action='append', help='connect-servers: user@host[:/path/to/install-server.sh]; '
                         'repeat for each server')
@@ -1159,6 +1165,8 @@ def main():
         parser.error('--json is only for ./bilibi status, jobs, builds and insight')
     if args.compare is not None and args.command != 'builds':
         parser.error('--compare is only for ./bilibi builds')
+    if args.html and (args.command != 'builds' or args.compare is not None or args.component is not None or args.json):
+        parser.error('--html is only for ./bilibi builds, with no run ID, --compare or --json')
     if args.command == 'builds' and args.compare is not None and args.component is not None:
         parser.error('Use either ./bilibi builds <id> or ./bilibi builds --compare <id1> <id2>')
     if args.preview and args.command not in previews.OPERATIONS:
@@ -1236,8 +1244,9 @@ def main():
               '  <command> --preview\n'
               '                Show what start, stop, add, update, pin, check, release or\n'
               '                upgrade would do, and change nothing.\n'
-              '  builds [<id>|--compare <id1> <id2>] [--json]\n'
-              '                Show local build runs, stage timings, Cargo units and diffs.\n'
+              '  builds [<id>|--compare <id1> <id2>|--html] [--json]\n'
+              '                Show local builds step by step with usual times, one run,\n'
+              '                a comparison, or write the grid as one HTML file.\n'
               '  start --background, jobs, insight\n'
               '                Run in the background, list background jobs, and show the\n'
               '                run\'s processor, memory, disk and database use.\n'
@@ -1265,7 +1274,7 @@ def main():
         if args.compare is not None:
             build_history.show_compare(ROOT, args.compare[0], args.compare[1], args.json)
         else:
-            build_history.show(ROOT, args.json, run_id=args.component)
+            build_history.show(ROOT, args.json, run_id=args.component, html=args.html)
         return
     if args.command == 'jobs':
         show_jobs(args.json)

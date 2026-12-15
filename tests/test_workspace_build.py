@@ -282,6 +282,13 @@ class BuildRecordTest(BuildFixture):
         self.assertTrue(diff['sources']['commits']['domains/finance']['changed'])
         text_diff = self.command('builds', '--compare', first['id'][:12], second['id'][:12])
         self.assertIn('Inputs: changed', text_diff)
+        pipeline = self.command('builds')
+        self.assertIn('check:', pipeline)
+        self.assertIn('Last good build: ', pipeline.splitlines()[-1])
+        self.assertIn('Last good build: ', self.command('status'))
+        page = Path(self.command('builds', '--html').strip())
+        self.assertEqual(page, self.app / '.local/build-reports/builds.html')
+        self.assertIn('Builds in this copy', page.read_text())
 
 
 if __name__ == '__main__':

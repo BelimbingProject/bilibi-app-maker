@@ -26,6 +26,12 @@ Publishing a release is always its own step: `release` builds a draft, and `publ
 - **Update restores, upgrade moves.** `update` returns the sources to the versions the team saved. It never moves to a newer release. `upgrade` proposes newer official versions in a pull request and does not touch private parts; their owners update those.
 - **Say only what is known.** `catalogue` separates three kinds of evidence: a release that declares support for a Platform version, an exact pair tested by the Platform's CI, and this application's whole saved set passing `check` here. Without one of them the answer is "unknown". Never tell the person an untested combination is compatible.
 
+## Builds
+
+- **Read the history before you guess.** When the person asks how a build went, why one was slow or whether it works, call `builds`. It lists runs newest first, with each step's time, the failed step with its error codes, the usual time of each step and the steps that took more than twice as long. `status` has the last good build in one line.
+- **Say what it covers.** It is the history of this copy only: a build on another computer or on GitHub is not in it, and it is not evidence that a release is sound. Never call a step slow or a build good without a recorded time or exit code to point to.
+- **Do not read build output to find errors.** The error codes come from the recorded result. A line that says "error" in a log is not a failed build; the compiler's own checks print such lines on good days.
+
 ## Settings
 
 Every copy opens at `https://bilibi.localhost` unless `BILIBI_DEV_HOST` says otherwise, in the `.env` file beside `./bilibi`. Never work an address out from a folder name or a repository name. When a start stops on an address that another copy owns, its log gives the exact line to put in `.env`; pass that line on unchanged.
