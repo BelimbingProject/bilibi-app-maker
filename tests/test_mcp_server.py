@@ -282,7 +282,7 @@ class RefusalTest(McpFixture):
         self.move(self.domain)
         before = self.everything()
         client = Client(self)
-        for operation, arguments in (('pin', {}), ('check', {}), ('update', {}), ('start', {}), ('stop', {}), ('upgrade', {}),
+        for operation, arguments in (('pin', {}), ('check', {}), ('update', {}), ('start', {}), ('stop', {}),
                                      ('add', {'component': 'extra', 'kind': 'extensions', 'source': EXTENSION_URL,
                                               'commit': self.extension})):
             with self.subTest(operation=operation):

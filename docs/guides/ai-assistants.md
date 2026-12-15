@@ -110,7 +110,7 @@ Each row is one tool the assistant has, with the command you can type for the sa
 | `insight` | Measures processor, memory, disk and database use, and lists recent errors | `./bilibi insight` |
 | `builds` | Shows recent builds step by step with their times, the failed step and its error codes, the usual time of each step, the steps that ran more than twice as long as usual, and the last good build. With a run ID, shows one run in full | `./bilibi builds`, or `./bilibi builds <id>` |
 
-The commands it can preview and apply are `start`, `stop`, `add`, `update`, `pin`, `check`, `release`, `publish` and `upgrade`. **There is no tool that runs an arbitrary command**, so the assistant cannot do through this connection what `./bilibi` cannot do.
+The commands it can preview and apply are `start`, `stop`, `add`, `update`, `pin`, `check`, `release` and `publish`. **There is no tool that runs an arbitrary command**, so the assistant cannot do through this connection what `./bilibi` cannot do.
 
 ## You confirm every change
 
@@ -177,7 +177,7 @@ Every copy opens at `https://bilibi.localhost` unless `.env` beside `./bilibi` s
 
 ## Versions stay honest
 
-- **Update restores; upgrade moves.** `update` brings your sources back to the versions your team saved. It never moves to something newer. `upgrade` proposes the newest recommended Platform together with the matching official Domains and Extensions, shows the upgrade notes and opens one pull request for you to review. It does not change a private Extension: the owner of that Extension updates it from the upgrade notes.
+- **Update restores, then proposes.** `update` brings your sources back to the versions your team saved, then proposes the newest maker and the newest recommended Platform together with the matching official Domains and Extensions. It shows the maker commits, database migrations and upgrade notes, and opens one pull request for you to review. It does not change a private Extension: the owner of that Extension updates it from the upgrade notes.
 - **Three kinds of evidence, kept apart.** `catalogue` says whether a release *declares* that it supports your Platform version, whether the Platform's own tests ran *exactly this pair* of commits, and whether *your whole saved application* passed `./bilibi check` on this computer. When none of them applies, the answer is "unknown", and the assistant is told never to call that compatible.
 
 ## Credentials stay out

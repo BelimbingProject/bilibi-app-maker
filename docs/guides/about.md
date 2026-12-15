@@ -22,7 +22,7 @@ Bilibi has three kinds of repository:
 | [`bilibi`](https://github.com/BelimbingProject/bilibi) | Bilibi's source code: the Platform | Change Bilibi itself, or build a Domain or Extension for everyone |
 | Your application, such as `your-company/my-bilibi` | One product: the Bilibi, Domain and Extension versions it uses, and its releases | Work on your product, once you have made it |
 
-You clone the maker, and your clone becomes your application. It keeps the maker's working parts as they are, such as the `./bilibi` commands, the checks and the release scripts. You replace its sample parts with your own, such as the `YOUR-ORGANISATION` names in these guides. After one-time adoption, shared tooling is a versioned dependency invoked by the standalone root bootstrap. `maker.lock` records the maker version, and `./bilibi update` moves it to the newest maker before updating the application and its saved component set. `./bilibi upgrade` moves the Platform to its newest recommended release, and in an application that still carries copied maker files it also merges them, all through one pull request: see [Take maker updates](maker-updates.md).
+You clone the maker, and your clone becomes your application. It keeps the maker's working parts as they are, such as the `./bilibi` commands, the checks and the release scripts. You replace its sample parts with your own, such as the `YOUR-ORGANISATION` names in these guides. After one-time adoption, shared tooling is a versioned dependency invoked by the standalone root bootstrap. `maker.lock` records the maker version. `./bilibi update` updates the application and its saved component set, then moves to the newest maker and moves the Platform to its newest recommended release, all through one pull request: see [Take maker updates](maker-updates.md).
 
 If you started in `bilibi` instead, `./bilibi new <name>` there turns what you built into an application like this one.
 
@@ -33,7 +33,7 @@ Today the maker gives you a running Bilibi, a list to choose its business featur
 | Step | Today | Planned |
 | --- | --- | --- |
 | Release and install | `./bilibi release` suggests the version, pushes the tag, waits for the build, publishes it and tells you what to upload on the Software page | Nothing more planned |
-| Stay current | `./bilibi update` moves `maker.lock` to the newest maker, then updates the application and saved source versions; you publish `maker.lock` in a pull request. `./bilibi upgrade` merges maker files into an application that has not adopted shared tooling, and moves the Platform with its official Domains and Extensions to the newest recommended release, showing the upgrade notes for agents, in one pull request | Nothing more planned |
+| Stay current | `./bilibi update` updates the application and saved source versions, then takes the newest maker (`maker.lock`, or merged maker files in an application that has not adopted shared tooling) and moves the Platform with its official Domains and Extensions to the newest recommended release, showing the maker commits, database migrations and upgrade notes for agents, in one pull request | Nothing more planned |
 
 ## Where to go next
 

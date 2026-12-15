@@ -23,7 +23,7 @@ Publishing a release is always its own step: `release` builds a draft, and `publ
 `catalogue` → `add` → `start` (wires the new part and runs it) → `pin` (saves it for release) → `check` (builds and tests the saved set) → `release` → `publish`.
 
 - **Added is not saved.** `status` reports mounted, wired and saved separately. A part that is mounted but not saved is left out of a release until it is pinned.
-- **Update restores, upgrade moves.** `update` returns the sources to the versions the team saved. It never moves to a newer release. `upgrade` proposes newer official versions in a pull request and does not touch private parts; their owners update those.
+- **Update restores, then proposes.** `update` returns the sources to the versions the team saved, then proposes the newest maker and the newest recommended official Platform, Domains and Extensions in one pull request. It does not touch private parts; their owners update those from the upgrade notes. Show the person the maker commits, migrations and upgrade notes before they merge it.
 - **Say only what is known.** `catalogue` separates three kinds of evidence: a release that declares support for a Platform version, an exact pair tested by the Platform's CI, and this application's whole saved set passing `check` here. Without one of them the answer is "unknown". Never tell the person an untested combination is compatible.
 
 ## Builds

@@ -60,8 +60,8 @@ TOOLS = [
                   'evidence exists that each mounted one works with this Platform. Changes nothing.',
      {}, True),
     ('preview', 'Say exactly what an operation would do to this copy, and change nothing. Operations: start, stop, '
-                'add, update (restore the saved versions), pin (save the mounted versions), check, release '
-                '(build a draft release), publish (publish that draft), upgrade. Returns a preview_id for apply.',
+                'add, update (take the newest maker and Platform in one pull request), pin (save the mounted versions), '
+                'check, release (build a draft release), publish (publish that draft). Returns a preview_id for apply.',
      {'operation': {'type': 'string', 'enum': list(previews.OPERATIONS)},
       **{name: {'type': 'string', 'description': text} for name, text in OPERATION_ARGUMENTS.items()}}, True),
     ('apply', 'Carry out one previewed operation after the person has seen its preview. The person confirms in '

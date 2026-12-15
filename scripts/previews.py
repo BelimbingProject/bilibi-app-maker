@@ -22,7 +22,7 @@ COMPONENT = re.compile(r'[a-z][a-z0-9]*(?:_[a-z0-9]+)*')
 # Each operation with what the operator may give it.
 OPERATIONS = {
     'start': (), 'stop': (), 'add': ('component', 'kind', 'source', 'commit'), 'update': (), 'pin': (),
-    'check': (), 'release': ('tag',), 'publish': ('tag',), 'upgrade': (),
+    'check': (), 'release': ('tag',), 'publish': ('tag',),
 }
 PRIVATE_NOTE = ('GitHub checks cannot read a private source until you run ./bilibi connect-private-sources once in a '
                 'terminal (docs/guides/private-sources.md).')
@@ -149,19 +149,31 @@ def add(ws, state, arguments):
 
 
 def update(ws, state, _arguments):
+    adopted = state['application']['adopted_maker_tooling']
     actions = []
-    if state['application']['adopted_maker_tooling']:
-        actions.append('Move maker.lock to the newest official maker tooling and list its commits; you publish that '
-                       'change in a pull request.')
+    if adopted:
+        actions.append('List the maker commits between your maker.lock and the newest official maker, and install that maker\'s tooling.')
     actions += ['Fetch your application branch and fast-forward it to what your team published.']
     for part in state['components']:
         if part['mounted'] and part['saved'] and not part['matches_saved']:
             actions.append(f'{part["id"]}: check out the saved commit {part["saved_commit"][:7]} (now {part["commit"][:7]}).')
     actions += [f'Fetch missing sources: {", ".join(state["missing"])}.'] if state['missing'] else []
     actions.append('Restore the saved dependency lock and generated module list.')
-    effects = ['This restores your team\'s saved versions. It does not upgrade anything to a newer release.',
+    actions += ['Read the Platform\'s catalogue and choose the newest recommended release of the Platform together with '
+                'the matching release of every official Domain and Extension.',
+                'Print the database migrations and the upgrade notes for agents that move crosses to the job log.']
+    actions.append('Create a branch holding the new maker.lock and the new saved versions, push it to origin and open one '
+                   'pull request for you to review.' if adopted else
+                   'Create a branch, merge the maker\'s newer files and the new saved versions into it, push it to origin '
+                   'and open one pull request for you to review.')
+    effects = ['Your default branch changes only when you review and merge that pull request.',
                'It refuses, and changes nothing, when a checkout has uncommitted edits, untracked files or unpushed '
-               'commits, or when a mounted component is not in the saved versions.']
+               'commits, or when a mounted component is not in the saved versions.',
+               'Nothing newer is claimed to work together beyond what the catalogue and the pull request\'s checks show. '
+               'Nothing is built, and no database migration runs, until the pull request is merged and the new version starts.']
+    if private(state):
+        effects.append(f'Private, and not changed by this: {", ".join(private(state))}. Their owners must update them '
+                       'from the upgrade notes; until then the pull request\'s check may fail.')
     dirty = uncommitted(state, platform=True) + (['the application'] if state['application']['uncommitted_files'] else [])
     if dirty:
         effects.append(f'Uncommitted files now in: {", ".join(dirty)}. Update will refuse unless they are only '
@@ -245,24 +257,6 @@ def publish(ws, state, arguments):
             plan['blocked'] = f'{tag} is not on origin yet. Run the operation "release" first; it builds the draft.'
     except ValueError as error:
         plan['blocked'] = str(error)
-    return plan
-
-
-def upgrade(ws, state, _arguments):
-    actions = ['Read the Platform\'s catalogue and choose the newest recommended release of the Platform together with '
-               'the matching release of every official Domain and Extension.',
-               'Print the upgrade notes for agents to the job log.',
-               'Create a platform-upgrade branch, push it to origin and open one pull request for you to review.']
-    if not state['application']['adopted_maker_tooling']:
-        actions.insert(2, 'Merge the maker\'s newer files into the same branch.')
-    effects = ['Your default branch changes only when you review and merge that pull request.',
-               'Nothing newer is claimed to work together beyond what the catalogue and the pull request\'s checks show.']
-    if private(state):
-        effects.append(f'Private, and not changed by this: {", ".join(private(state))}. Their owners must update them '
-                       'from the upgrade notes; until then the pull request\'s check may fail.')
-    plan = {'command': ['upgrade'], 'actions': actions, 'effects': effects}
-    if state['application']['uncommitted_files']:
-        plan['blocked'] = 'The application has uncommitted files. Commit or stash them yourself first.'
     return plan
 
 

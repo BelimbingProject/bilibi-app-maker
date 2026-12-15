@@ -50,7 +50,7 @@ def sign(args):
     signer = platform_signer(root)
     if not signer.is_file():
         raise ValueError(
-            f'{signer} is missing. Upgrade the saved Bilibi Platform to a release with ADR 35 operator proofs.'
+            f'{signer} is missing. Run ./bilibi update to move the saved Bilibi Platform to a release with ADR 35 operator proofs.'
         )
     key = os.environ.pop(SECRET, '')
     if not key.strip():

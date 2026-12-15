@@ -1,9 +1,10 @@
 """Public CLI proof using real Git remotes and a tiny executable Platform fixture.
 
 Oracle: every command runs the maker commit maker.lock records; only update
-moves the record, after listing the maker commits, and the application then
-fast-forwards with that maker. Local data and unrelated application files must
-survive. A runtime copied from the application or a tampered cache fails.
+moves the record, after listing the maker commits, by opening a pull request
+whose branch holds the new maker.lock; the application first fast-forwards with
+that maker. Local data and unrelated application files must survive. A runtime
+copied from the application or a tampered cache fails.
 """
 import json
 from pathlib import Path
@@ -19,7 +20,7 @@ try:
 except ImportError:
     yaml = None
 
-from test_workspace_update import ROOT, WorkspaceFixture
+from test_workspace_update import APPLICATION_URL, ROOT, WorkspaceFixture
 
 OFFICIAL = 'https://github.com/BelimbingProject/bilibi-app-maker.git'
 
@@ -56,10 +57,11 @@ class MakerUpdateTest(WorkspaceFixture):
         fake_prerequisites(self.maker)
         self.commit(self.maker, 'Disposable prerequisite boundary')
         self.first = self.git(self.maker, 'rev-parse', 'HEAD')
+        # This maker has its own history, replacing the placeholder the application fixture began from.
+        shutil.rmtree(self.root / 'bilibi-app-maker.git')
         self.git(self.root, 'init', '--bare', str(self.root / 'bilibi-app-maker.git'))
         self.git(self.maker, 'remote', 'add', 'origin', str(self.root / 'bilibi-app-maker.git'))
         self.git(self.maker, 'push', '-u', 'origin', 'main')
-        self.git(self.app, 'remote', 'add', 'upstream', OFFICIAL)
         # The fixture already has a legacy copied-tooling app and real saved sources.
         self.command('setup')
         self.commit(self.app, 'Adopt reviewed bootstrap')
@@ -70,6 +72,15 @@ class MakerUpdateTest(WorkspaceFixture):
     def selected(self):
         """The maker.lock in the working tree: what every command runs."""
         return json.loads((self.app / 'maker.lock').read_text())
+
+    def proposed(self, commit):
+        """The maker.lock on the pull request branch update pushed for this maker commit."""
+        return json.loads(self.git(self.root / 'application.git', 'show', f'maker-update-{commit[:7]}:maker.lock'))
+
+    def take(self, commit=None):
+        """Merge the update's pull request, as the team's review would, so the new maker.lock reaches main."""
+        self.git(self.app, 'merge', '--ff-only', f'maker-update-{(commit or self.second)[:7]}')
+        self.git(self.app, 'push')
 
     def heads(self):
         return [self.git(folder, 'rev-parse', 'HEAD') for folder in (self.app, self.platform, self.domain)]
@@ -94,7 +105,9 @@ class MakerUpdateTest(WorkspaceFixture):
         output = self.command('update')
         self.assertLess(output.index(self.second), output.index('NEW MAKER RUNTIME'))
         self.assertLess(output.index('NEW MAKER RUNTIME'), output.index('Updated application'))
-        self.assertEqual(self.selected()['commit'], self.second)
+        # The new maker is proposed, not taken: this copy keeps running the maker its main records.
+        self.assertEqual(self.proposed(self.second)['commit'], self.second)
+        self.assertEqual(self.selected()['commit'], self.first)
         self.assertEqual(self.git(self.app, 'rev-parse', 'HEAD'), self.git(self.author, 'rev-parse', 'HEAD'))
         self.assertEqual(self.git(self.platform, 'rev-parse', 'HEAD'), self.platform_second)
         self.assertEqual(self.git(self.domain, 'rev-parse', 'HEAD'), self.domain_second)
@@ -102,13 +115,22 @@ class MakerUpdateTest(WorkspaceFixture):
         self.assertEqual((self.app / 'maker.toml').read_bytes(), preserved['maker.toml'])
         before = self.snapshot()
         marker = self.selected()
+        # The pull request is still open: another run never opens it twice or touches this copy.
         for _ in range(3):
-            self.command('update')
+            self.assertIn('already exists from an earlier update', self.command('update', ok=False))
             self.assertEqual(self.snapshot(), before)
             self.assertEqual(self.selected(), marker)
-        # The move is an ordinary application change, published through review.
-        self.assertEqual(self.git(self.app, 'status', '--porcelain'), 'M maker.lock')
-        self.assertEqual(self.git(self.app, 'remote', 'get-url', 'origin'), str(self.root / 'application.git'))
+        self.assertIn(f'--head\nmaker-update-{self.second[:7]}', self.asked.read_text())
+        # Once the pull request merges, update is a plain restore.
+        self.take()
+        self.git(self.author, 'pull', '--ff-only')
+        self.assertEqual(self.selected()['commit'], self.second)
+        before = self.snapshot()
+        for _ in range(3):
+            self.assertIn('Nothing was changed', self.command('update'))
+            self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.git(self.app, 'status', '--porcelain'), '')
+        self.assertEqual(self.git(self.app, 'remote', 'get-url', 'origin'), APPLICATION_URL)
 
     def test_maker_only_then_app_only_preserves_configuration_and_pins(self):
         (self.author / 'README.md').write_text('Application README\n')
@@ -124,6 +146,8 @@ class MakerUpdateTest(WorkspaceFixture):
         self.assertEqual(before, self.heads())
         for name, data in files.items():
             self.assertEqual((self.app / name).read_bytes(), data)
+        self.take()
+        self.git(self.author, 'pull', '--ff-only')
         self.upstream(components=False)
         self.command('update')
         self.assertEqual(self.selected()['commit'], self.second)
@@ -135,14 +159,17 @@ class MakerUpdateTest(WorkspaceFixture):
         (self.app / 'notes').write_text('valuable local work\n')
         before = self.heads()
         output = self.command('update', ok=False)
-        self.assertIn('Application update failed; maker.lock above is kept', output)
+        self.assertIn('Update stopped; maker.lock is unchanged and nothing was merged', output)
         self.assertIn(self.second, output)
         self.assertIn(self.git(self.app, 'rev-parse', 'HEAD'), output)
-        self.assertEqual(self.selected()['commit'], self.second)
+        self.assertEqual(self.selected()['commit'], self.first)
+        self.assertFalse((self.state / 'maker.lock.pending').exists())
+        self.assertEqual(self.git(self.app, 'branch', '--list', 'maker-update-*'), '')
         self.assertEqual(self.heads(), before)
         self.assertEqual((self.app / 'notes').read_text(), 'valuable local work\n')
         (self.app / 'notes').write_text('first application\n')
         self.command('update')
+        self.assertEqual(self.proposed(self.second)['commit'], self.second)
 
     def test_network_failure_keeps_selection_and_offline_runtime(self):
         self.maker_update()
@@ -157,7 +184,16 @@ class MakerUpdateTest(WorkspaceFixture):
         self.assertIn(self.first, self.command('status'))
         helper.write_bytes(transport)
         self.command('update')
-        self.assertEqual(self.selected()['commit'], self.second)
+        self.assertEqual(self.proposed(self.second)['commit'], self.second)
+
+    def test_tooling_that_ignores_the_handoff_is_refused(self):
+        workspace = self.maker / 'scripts/workspace.py'
+        workspace.write_text(workspace.read_text().replace('    update_request.propose(this)', '    pass'))
+        self.commit(self.maker, 'Older tooling that cannot take maker.lock moves')
+        self.git(self.maker, 'push')
+        self.assertIn('did not take the new maker.lock', self.command('update', ok=False))
+        self.assertEqual(self.selected()['commit'], self.first)
+        self.assertFalse((self.state / 'maker.lock.pending').exists())
 
     def test_adopted_guard_upgrades_previous_guard_and_checks_commits(self):
         # Persisted state: the exact v2 guard earlier releases wrote for applications.
@@ -194,7 +230,7 @@ class MakerUpdateTest(WorkspaceFixture):
         accepted = subprocess.run(['git', '-C', str(linked), 'commit', '-m', 'Linked work'],
                                   env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
-        self.assertEqual(self.git(self.app, 'remote', 'get-url', 'origin'), str(self.root / 'application.git'))
+        self.assertEqual(self.git(self.app, 'remote', 'get-url', 'origin'), APPLICATION_URL)
 
     def test_cache_tampering_never_executes_and_has_narrow_recovery(self):
         folder = self.state / self.first
@@ -218,7 +254,7 @@ class MakerUpdateTest(WorkspaceFixture):
         pending.mkdir(parents=True)
         (pending / 'workspace.py').write_text("raise SystemExit('HALF INSTALL EXECUTED')\n")
         self.command('update')
-        self.assertEqual(self.selected()['commit'], self.second)
+        self.assertEqual(self.proposed(self.second)['commit'], self.second)
         self.assertTrue(pending.exists())
         # A selection whose object no longer exists fails without running app code.
         saved = self.selected()
@@ -227,8 +263,11 @@ class MakerUpdateTest(WorkspaceFixture):
         before = self.snapshot()
         self.command('status', ok=False)
         self.assertEqual(before, self.snapshot())
-        self.command('update')
+        # update will not guess around a hand-edited record; restoring it is the recovery.
+        self.assertIn('git restore maker.lock', self.command('update', ok=False))
+        self.git(self.app, 'restore', 'maker.lock')
         self.assertEqual(self.selected(), saved)
+        self.command('status')
 
     def test_adopted_runtime_preserves_staged_untracked_and_diverged_work(self):
         self.upstream()
@@ -273,6 +312,7 @@ class MakerUpdateTest(WorkspaceFixture):
         self.commit(self.app, 'Application owns config; copied build must not run')
         self.git(self.app, 'push')
         self.command('update')
+        self.take(self.git(self.maker, 'rev-parse', 'HEAD'))
         before = (self.app / 'setup.toml').read_bytes()
         lock = (self.app / 'maker.lock').read_bytes()
         self.assertNotIn('  build ', self.command('help'))
@@ -282,12 +322,11 @@ class MakerUpdateTest(WorkspaceFixture):
         self.assertEqual(built, tomllib.loads(before.decode()))
         self.assertEqual((self.app / 'setup.toml').read_bytes(), before)
         self.assertEqual((self.app / 'builder.toml').read_text(), '# Application-specific configuration\n')
-        # update moved maker.lock to the newer maker; the build ran it and left the record alone.
-        self.assertEqual(self.git(self.app, 'status', '--porcelain'), 'M maker.lock')
+        # update's merged pull request moved maker.lock to the newer maker; the build ran it and left the record alone.
+        self.assertEqual(self.git(self.app, 'status', '--porcelain'), '')
         self.assertEqual((self.app / 'maker.lock').read_bytes(), lock)
         self.assertEqual(self.selected()['commit'], self.git(self.maker, 'rev-parse', 'HEAD'))
-        # Once committed, another build leaves the checkout clean.
-        self.commit(self.app, 'Move maker.lock')
+        # Another build leaves the checkout clean.
         self.command('check')
         self.assertEqual(self.git(self.app, 'status', '--porcelain'), '')
         self.assertEqual((self.app / 'maker.lock').read_bytes(), lock)
@@ -337,6 +376,7 @@ class MakerUpdateTest(WorkspaceFixture):
         self.commit(self.maker, 'Fixture launcher waits for input instead of starting a server')
         self.git(self.maker, 'push')
         self.command('update')
+        self.take(self.git(self.maker, 'rev-parse', 'HEAD'))
         process = subprocess.Popen([str(self.app / 'bilibi'), 'start'], cwd=self.root,
                                    env=self.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
@@ -365,12 +405,13 @@ class MakerUpdateTest(WorkspaceFixture):
         result = subprocess.run([str(self.app / 'bilibi'), 'update'], cwd=self.root,
                                 env=self.env, capture_output=True, text=True, timeout=30)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Application update failed', result.stderr)
-        self.assertEqual(self.selected()['commit'], interrupted)
+        self.assertIn('Update stopped; maker.lock is unchanged', result.stderr)
+        self.assertEqual(self.selected()['commit'], self.first)
+        self.assertEqual(self.git(self.app, 'branch', '--list', 'maker-update-*'), '')
         self.assertEqual(before, self.heads())
         self.command('update')
         self.assertEqual(before, self.heads())
-        self.assertEqual(self.selected()['commit'], interrupted)
+        self.assertEqual(self.proposed(interrupted)['commit'], interrupted)
 
     def test_trusted_upstream_mismatch_refused_before_execution(self):
         self.git(self.app, 'remote', 'set-url', 'upstream', 'https://github.com/BelimbingApp/bilibi-app-maker.git')
@@ -423,39 +464,41 @@ class MakerUpdateTest(WorkspaceFixture):
         self.assertLess(output.index('Brings in 1 maker commit'), listing)
         compare = f'https://github.com/BelimbingProject/bilibi-app-maker/compare/{self.first}...{self.second}'
         self.assertLess(output.index(compare), output.index('NEW MAKER RUNTIME'))
-        lock = self.selected()
+        lock = self.proposed(self.second)
         self.assertEqual(lock['commit'], self.second)
         self.assertEqual(lock['changes'], {'from': self.first, 'compare': compare,
                                            'adds': [f'{short} Official fixture tooling two'], 'removes': []})
-        # The application pull request carries the list in its maker.lock diff.
-        self.assertIn('Official fixture tooling two', self.git(self.app, 'diff', '--', 'maker.lock'))
+        # The application pull request carries the list in its maker.lock diff and its description.
+        self.assertIn('Official fixture tooling two', self.git(self.app, 'diff', 'main', f'maker-update-{short}', '--', 'maker.lock'))
+        self.assertIn('Official fixture tooling two', self.asked.read_text())
+        self.assertIn(f'Move the maker to {short}', self.asked.read_text())
+        self.take()
         for name in ('maker.lock', 'maker.toml'):
             self.assertEqual((self.app / name).stat().st_mode & 0o777, 0o644, name)
 
     def test_rollback_returns_to_an_earlier_official_commit(self):
         self.maker_update()
         self.command('update')
-        # Going back before committing simply returns to the committed record.
-        self.assertIn(f'maker.lock records maker commit {self.first}', self.command('update', '--back'))
-        self.assertEqual(self.selected()['commit'], self.first)
-        self.assertEqual(self.git(self.app, 'status', '--porcelain'), '')
-        self.assertNotIn('NEW MAKER RUNTIME', self.command('status'))
-        # A committed move goes back to the previous record in application history.
-        self.command('update')
-        self.git(self.app, 'commit', '-m', 'Take maker two', '--', 'maker.lock')
-        self.git(self.app, 'push')
+        self.take()
         self.assertIn('NEW MAKER RUNTIME', self.command('status'))
+        # Going back returns to the previous record in application history, in a pull request of its own.
         output = self.command('update', '--back')
         self.assertIn('Removes 1 maker commit', output)
         self.assertIn(f'{self.second[:7]} Official fixture tooling two', output)
-        self.assertNotIn('NEW MAKER RUNTIME', output)
-        lock = self.selected()
+        self.assertIn(f'Move the maker to {self.first[:7]}', self.asked.read_text())
+        lock = self.proposed(self.first)
         self.assertEqual(lock['commit'], self.first)
         self.assertEqual(lock['changes']['removes'], [f'{self.second[:7]} Official fixture tooling two'])
         self.assertEqual(lock['changes']['adds'], [])
+        self.assertEqual(self.selected()['commit'], self.second)
+        self.take(self.first)
+        self.assertEqual(self.selected()['commit'], self.first)
         self.assertNotIn('NEW MAKER RUNTIME', self.command('status'))
-        # --to names any official commit; the same checks apply.
+        # --to names any official commit; the same checks apply. The earlier branch is merged and gone.
+        self.git(self.app, 'branch', '-D', f'maker-update-{self.second[:7]}')
         self.assertIn('NEW MAKER RUNTIME', self.command('update', '--to', self.second[:10]))
+        self.assertEqual(self.proposed(self.second)['commit'], self.second)
+        self.take()
         self.assertEqual(self.selected()['commit'], self.second)
         self.git(self.maker, 'switch', '-c', 'unmerged')
         (self.maker / 'notes').write_text('not reviewed\n')
