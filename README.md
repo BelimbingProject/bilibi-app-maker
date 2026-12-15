@@ -144,7 +144,11 @@ CI warns about a Rust file over 800 lines that is new or got longer in your pull
 
 ### Local build history
 
-`./bilibi builds` lists recent build, check, package and release attempts. Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to any of those forms for structured output.
+`./bilibi builds` prints the recent build, check, package and release attempts as a pipeline: newest first, one row per run, one column per step. A step that failed is marked with its compiler error codes. Under each table, a line gives the usual time of every step (the middle value of the last ten good runs of that kind, once there are three), and a step that took more than twice its usual time is marked `!`. The last line says when the last good build was and how the newest one went; `./bilibi status` prints the same line.
+
+Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to the list or to either of those forms for structured output.
+
+`./bilibi builds --html` writes the same grid to one file, `.local/build-reports/builds.html`, with a coloured cell and a small bar for every step. The file has no script and loads nothing from the network, so you can open it in any browser or send it as it is. It is rewritten each time.
 
 App Maker writes compact run and stage metadata to `.local/build-history.sqlite3` in the application checkout and keeps large Cargo timing HTML reports and optional trace logs on disk under `.local/build-reports/` (override with `BILIBI_BUILD_REPORTS`). Report retention is bounded independently of job log retention (`BILIBI_BUILD_HISTORY_KEEP_REPORTS`, default `20` runs, and `BILIBI_BUILD_HISTORY_MAX_REPORT_BYTES`, default `256 MiB`).
 

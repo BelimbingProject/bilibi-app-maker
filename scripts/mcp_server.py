@@ -25,6 +25,8 @@ import sys
 import time
 
 import app_state
+import build_compare
+import build_history
 import insight
 import jobs
 import previews
@@ -77,6 +79,12 @@ TOOLS = [
                 'data, database size, and recent error lines. Each figure has the time it was measured, or says '
                 'why it is unavailable.',
      {}, True),
+    ('builds', 'This copy\'s recorded builds, checks and releases, newest first, one row per run and one cell per '
+               'step with its time. A failed step carries its error codes, a step that took more than twice its '
+               'usual time is marked slow, and the usual times and the last good build are given. With an id, one '
+               'run in full. Local history only; it is not release evidence. Changes nothing.',
+     {'id': {'type': 'string', 'description': 'A run ID or unique prefix from the list; omit for the pipeline view.'},
+      'runs': {'type': 'integer', 'description': 'Runs to show per kind, at most 100 (default 20).'}}, True),
 ]
 
 
@@ -356,6 +364,14 @@ class Server:
         else:
             result['detail'] = 'No background run has been recorded in this copy.'
         return result
+
+    def tool_builds(self, arguments, _identity):
+        if arguments.get('id'):
+            return build_compare.find_run(build_history.readable(self.ws.ROOT), str(arguments['id']))
+        runs = arguments.get('runs', build_history.build_pipeline.SHOWN_RUNS)
+        if not isinstance(runs, int) or isinstance(runs, bool):
+            raise Refused('runs must be a whole number.')
+        return build_history.pipeline(self.ws.ROOT, max(1, min(runs, 100)))
 
     def tool_insight(self, _arguments, _identity):
         return insight.measure(self.ws.ROOT, self.ws.PLATFORM, self.ws.BUILD)

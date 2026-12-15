@@ -165,7 +165,7 @@ class ConnectTest(McpFixture):
         self.assertEqual(client.server['serverInfo']['name'], 'bilibi-app-maker')
         self.assertIn('not the Platform\'s /mcp', client.server['instructions'])
         tools = {tool['name']: tool for tool in client.request('tools/list')['result']['tools']}
-        self.assertEqual(sorted(tools), ['apply', 'catalogue', 'guide', 'insight', 'jobs', 'logs', 'preview', 'status'])
+        self.assertEqual(sorted(tools), ['apply', 'builds', 'catalogue', 'guide', 'insight', 'jobs', 'logs', 'preview', 'status'])
         self.assertTrue(all(tool['annotations']['readOnlyHint'] for name, tool in tools.items() if name != 'apply'))
         self.assertTrue(tools['apply']['annotations']['destructiveHint'])
         self.assertNotIn('shell', json.dumps(tools).lower())
@@ -189,6 +189,9 @@ class ConnectTest(McpFixture):
         self.assertEqual(client.request('ping')['result'], {})
         self.assertEqual(client.ok('insight')['run']['state'], 'stopped')
         self.assertEqual(client.ok('jobs'), {'jobs': []})
+        self.assertEqual(client.ok('builds')['kinds'], [])
+        self.assertEqual(client.ok('status')['last_good_build'], 'No builds recorded in this copy.')
+        self.assertIn('No build run matching', client.refused('builds', id='ffff'))
         self.assertEqual(before, self.everything())
         self.assertIn('waiting for an AI app', client.stderr())
 

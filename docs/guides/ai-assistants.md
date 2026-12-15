@@ -100,7 +100,7 @@ Each row is one tool the assistant has, with the command you can type for the sa
 
 | Tool | What it does | The same in a terminal |
 | --- | --- | --- |
-| `status` | Names the folder and address, says whether the application is running and ready, and lists the Platform and each Domain and Extension | `./bilibi status`, or `./bilibi status --json` |
+| `status` | Names the folder and address, says whether the application is running and ready, lists the Platform and each Domain and Extension, and says when the last good build was | `./bilibi status`, or `./bilibi status --json` |
 | `guide` | Reads these guides and the operating rules for assistants | Open `docs/guides/` |
 | `catalogue` | Lists the official Domains and Extensions, and what is known about each one working with your Platform | `./bilibi choose` |
 | `preview` | Says exactly what a command would do, and changes nothing | `./bilibi <command> --preview` |
@@ -108,6 +108,7 @@ Each row is one tool the assistant has, with the command you can type for the sa
 | `jobs` | Follows a long command, such as a check | `./bilibi jobs` and `./bilibi logs <job>` |
 | `logs` | Shows the end of the output from the local run | `./bilibi logs` |
 | `insight` | Measures processor, memory, disk and database use, and lists recent errors | `./bilibi insight` |
+| `builds` | Shows recent builds step by step with their times, the failed step and its error codes, the usual time of each step, the steps that ran more than twice as long as usual, and the last good build. With a run ID, shows one run in full | `./bilibi builds`, or `./bilibi builds <id>` |
 
 The commands it can preview and apply are `start`, `stop`, `add`, `update`, `pin`, `check`, `release`, `publish` and `upgrade`. **There is no tool that runs an arbitrary command**, so the assistant cannot do through this connection what `./bilibi` cannot do.
 
@@ -189,7 +190,7 @@ Every copy opens at `https://bilibi.localhost` unless `.env` beside `./bilibi` s
 ## What it does not do
 
 - It does not reach a server. Installing a release on Staging or Production stays as [Installing a release](installing.md) describes.
-- It is not a monitoring system. `insight` measures this computer when you ask and stores nothing.
+- It is not a monitoring system. `insight` measures this computer when you ask and stores nothing. `builds` reads the history this copy recorded; it says nothing about a build on another computer.
 - It does not change a private repository, choose versions nobody tested, or keep your credentials.
 
 ## If something goes wrong
