@@ -4,8 +4,9 @@
 maker.lock is the one record of the maker commit an application uses. Every
 command runs that commit's tooling, on a developer's machine and in CI alike.
 Only ./bilibi update moves the record, and the move reaches the team the same
-way as any other change: through an application pull request whose maker.lock
-diff lists the maker commits it brings in or removes.
+way as any other change: the maker's tooling commits the new maker.lock, with the
+newest Platform, on a branch and opens one application pull request whose
+maker.lock diff lists the maker commits it brings in or removes.
 """
 import fcntl
 import hashlib
@@ -27,6 +28,9 @@ OFFICIAL = 'https://github.com/BelimbingProject/bilibi-app-maker.git'
 COMPARE = 'https://github.com/BelimbingProject/bilibi-app-maker/compare/'
 CONFIG = ROOT / 'maker.toml'
 LOCK = ROOT / 'maker.lock'
+# Variables that tell the installed tooling what the update should move; see scripts/update_request.py.
+HANDOFF_LOCK = 'BILIBI_MAKER_LOCK'
+HANDOFF_MAKER_ONLY = 'BILIBI_MAKER_ONLY'
 UPDATE_USAGE = 'Use ./bilibi update, ./bilibi update --to <maker commit> or ./bilibi update --back.'
 
 
@@ -278,21 +282,17 @@ def previous(current):
 
 
 def update(state, args):
-    """Move maker.lock to official main (or --to/--back), then update the application."""
+    """Install official main (or --to/--back); its tooling then opens the one pull request for maker.lock and the Platform."""
     if args not in ([], ['--back']) and not (len(args) == 2 and args[0] == '--to'):
         raise ValueError(UPDATE_USAGE)
     head_bytes, head_lock = committed()
-    pending = LOCK.is_symlink() or not LOCK.is_file() or LOCK.read_bytes() != head_bytes
-    current = head_lock
-    if pending:
-        try:
-            current = recorded()
-        except ValueError as error:
-            raise ValueError(f'maker.lock has local edits that are not a maker update ({error}); inspect git diff -- maker.lock.') from error
+    if LOCK.is_symlink() or not LOCK.is_file() or LOCK.read_bytes() != head_bytes:
+        raise ValueError('maker.lock has uncommitted changes; update opens a pull request for it itself. '
+                         'Restore it with git restore maker.lock, then rerun ./bilibi update.')
     repository = cache(state)
     main = fetch_main(repository)
     if args == ['--back']:
-        target = head_lock['commit'] if current['commit'] != head_lock['commit'] else previous(head_lock['commit'])
+        target = previous(head_lock['commit'])
     elif args:
         if not re.fullmatch('[0-9a-f]{7,40}', args[1]):
             raise ValueError('--to needs a maker commit ID (7 to 40 lowercase hex characters). ' + UPDATE_USAGE)
@@ -310,25 +310,25 @@ def update(state, args):
         print(describe(changes(repository, head_lock['commit'], target), head_lock['commit'], target), flush=True)
     folder, checksum = install(state, repository, target)
     print(f'Installed maker commit {target}; tooling sha256 {checksum}', flush=True)
-    if pending:
-        # The uncommitted record is regenerated below; the application update needs a clean checkout.
-        atomic(LOCK, head_bytes)
-    result = run(folder, ['update'])
-    head_bytes, head_lock = committed()
-    if target == head_lock['commit']:
-        if LOCK.is_symlink() or not LOCK.is_file() or LOCK.read_bytes() != head_bytes:
-            atomic(LOCK, head_bytes)
-        print(f'maker.lock records maker commit {target}.', flush=True)
-    else:
-        summary = changes(repository, head_lock['commit'], target)
-        atomic(LOCK, record(target, checksum, summary))
-        print(f'maker.lock now records maker commit {target} ({len(summary["adds"])} in, {len(summary["removes"])} out). '
-              'Commit it and open an application pull request: its diff lists the maker commits and the compare link. '
-              f'Until it merges, CI keeps running maker {head_lock["commit"]}.', flush=True)
+    # The tooling commits this record on the pull request's branch, then deletes the file to say it was taken.
+    pending = state / 'maker.lock.pending'
+    pending.unlink(missing_ok=True)
+    handoff = {}
+    if target != head_lock['commit']:
+        atomic(pending, record(target, checksum, changes(repository, head_lock['commit'], target)))
+        handoff[HANDOFF_LOCK] = str(pending)
+    if args:
+        handoff[HANDOFF_MAKER_ONLY] = '1'
+    result = run(folder, ['update'], handoff)
+    untaken = pending.exists()
+    pending.unlink(missing_ok=True)
     print(f'Application commit {git("rev-parse", "HEAD")}; maker commit {target}', flush=True)
     if result.returncode:
-        print('Application update failed; maker.lock above is kept. Local work/data retained. '
-              'Resolve the reported application problem and rerun the same command.', file=sys.stderr)
+        print('Update stopped; maker.lock is unchanged and nothing was merged. Local work/data retained. '
+              'Resolve the reported problem and rerun the same command.', file=sys.stderr)
+    elif untaken:
+        raise ValueError(f'The tooling of maker commit {target} did not take the new maker.lock, so no pull request moves it; '
+                         'maker.lock is unchanged. Choose a newer maker with ./bilibi update.')
     return result.returncode
 
 
@@ -406,8 +406,8 @@ def adopt(state):
           'only ./bilibi update selects a newer maker.', flush=True)
 
 
-def run(folder, command):
-    env = {**os.environ, 'BILIBI_TOOL_APPLICATION_ROOT': str(ROOT), 'PYTHONDONTWRITEBYTECODE': '1'}
+def run(folder, command, handoff=None):
+    env = {**os.environ, 'BILIBI_TOOL_APPLICATION_ROOT': str(ROOT), 'PYTHONDONTWRITEBYTECODE': '1', **(handoff or {})}
     return subprocess.run([sys.executable, str(folder / 'scripts/workspace.py'), *command], cwd=ROOT, env=env)
 
 

@@ -97,7 +97,7 @@ class OwnTest(unittest.TestCase):
 
     def assert_owned(self):
         self.assertEqual(self.git(self.app, 'remote', 'get-url', 'origin'), APP_URL)
-        # The exact maker address that ./bilibi upgrade and update require.
+        # The exact maker address that ./bilibi update requires.
         self.assertEqual(self.git(self.app, 'remote', 'get-url', 'upstream'), MAKER_URL)
         self.assertEqual(self.git(self.app, 'rev-parse', '--abbrev-ref', 'main@{upstream}'), 'origin/main')
         self.assertEqual(self.git(self.root / 'shop.git', 'rev-parse', 'main'), self.git(self.app, 'rev-parse', 'main'))

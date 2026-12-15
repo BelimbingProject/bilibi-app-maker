@@ -10,6 +10,9 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 PLATFORM_URL = 'https://example.test/platform.git'
 DOMAIN_URL = 'https://example.test/finance.git'
+# The application's origin and its upstream look like GitHub's, so update can open its pull request through gh.
+APPLICATION_URL = 'https://github.com/acme/application.git'
+MAKER_URL = 'https://github.com/BelimbingProject/bilibi-app-maker.git'
 
 # A small Platform fixture with the same discovery/restore interface. No Cargo,
 # Tool installation, network access or production source checkout is needed.
@@ -53,9 +56,17 @@ class WorkspaceFixture(unittest.TestCase):
         helper = exec_path / 'git-remote-https'
         helper.write_text(f'#!/bin/sh\nexec git remote-ext "$1" "git %s {self.root}/$(basename "$2")"\n')
         helper.chmod(0o755)
+        # gh only records what it was asked; set GH_FAILS to make it refuse.
+        tools = self.root / 'bin'
+        tools.mkdir()
+        self.asked = self.root / 'gh-arguments'
+        (tools / 'gh').write_text(f'#!/bin/sh\n[ -z "$GH_FAILS" ] || exit 1\n'
+                                  f'printf \'%s\\n\' "$@" > {self.asked}\necho https://github.com/acme/application/pull/1\n')
+        (tools / 'gh').chmod(0o755)
         self.env.update(GIT_EXEC_PATH=str(exec_path), GIT_CONFIG_GLOBAL=str(self.root / 'gitconfig'), GIT_CONFIG_NOSYSTEM='1',
                         GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.test',
-                        GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.test')
+                        GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.test',
+                        PATH=f'{tools}{os.pathsep}{self.env["PATH"]}')
         for name in ('platform', 'finance'):
             self.git(self.root, 'init', '--bare', str(self.root / f'{name}.git'))
         self.domain_origin = self.root / 'finance-author'
@@ -87,11 +98,16 @@ class WorkspaceFixture(unittest.TestCase):
         (self.author / 'notes').write_text('first application\n')
         self.save_recipe(self.platform_first, self.domain_first)
         self.commit(self.author, 'Application one')
-        self.git(self.root, 'init', '--bare', str(self.root / 'application.git'))
+        self.git(self.root, 'init', '--bare', '-b', 'main', str(self.root / 'application.git'))
         self.git(self.author, 'remote', 'add', 'origin', str(self.root / 'application.git'))
         self.git(self.author, 'push', '-u', 'origin', 'main')
+        # The application began as a clone of the maker, so the maker's main is in its history.
+        self.git(self.root, 'init', '--bare', str(self.root / 'bilibi-app-maker.git'))
+        self.git(self.author, 'push', str(self.root / 'bilibi-app-maker.git'), 'main')
         self.app = self.root / 'application'
         self.git(self.root, 'clone', '-b', 'main', str(self.root / 'application.git'), str(self.app))
+        self.git(self.app, 'remote', 'set-url', 'origin', APPLICATION_URL)
+        self.git(self.app, 'remote', 'add', 'upstream', MAKER_URL)
         self.platform = self.app / 'sources/platform'
         self.command('update')
         self.domain = self.platform / 'apps/domains/finance'

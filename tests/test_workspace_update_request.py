@@ -1,4 +1,4 @@
-"""Exercise ./bilibi upgrade with real Git, throwaway local remotes and a recording gh."""
+"""Exercise the pull request ./bilibi update opens, with real Git, throwaway local remotes and a recording gh."""
 import hashlib
 import json
 import os
@@ -19,9 +19,9 @@ PLATFORM_URL = 'https://github.com/BelimbingProject/bilibi.git'
 FINANCE_URL = 'https://github.com/BelimbingProject/bilibi-dom-finance.git'
 
 
-class UpgradeTest(unittest.TestCase):
+class UpdateRequestTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='bilibi-upgrade-test-')
+        self.temp = tempfile.TemporaryDirectory(prefix='bilibi-update-request-test-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.env = {key: value for key, value in os.environ.items()
@@ -178,7 +178,7 @@ class UpgradeTest(unittest.TestCase):
 
     def refused(self, *expected, **extra):
         before = self.snapshot()
-        output = self.command('upgrade', ok=False, **extra)
+        output = self.command('update', ok=False, **extra)
         for text in expected:
             self.assertIn(text, output)
         self.assertEqual(before, self.snapshot())
@@ -189,9 +189,9 @@ class UpgradeTest(unittest.TestCase):
         first = self.git(self.maker, 'rev-parse', 'HEAD')
         tip = self.maker_change()
         ours = self.git(self.app, 'rev-parse', 'HEAD')
-        output = self.command('upgrade')
+        output = self.command('update')
         self.assertIn('merge it with a merge commit, not a squash', output)
-        branch = f'maker-upgrade-{tip[:7]}'
+        branch = f'maker-update-{tip[:7]}'
         # The branch on origin is a real merge: our history first, the maker's second.
         self.assertEqual(self.git(self.root / 'shop.git', 'rev-list', '--parents', '-1', branch).split()[1:], [ours, tip])
         self.assertEqual(self.git(self.root / 'shop.git', 'show', f'{branch}:guide'), 'maker guide two')
@@ -213,21 +213,21 @@ class UpgradeTest(unittest.TestCase):
         self.commit(self.app, 'Our guide')
         self.git(self.app, 'push')
         published = self.git(self.root / 'shop.git', 'for-each-ref')
-        output = self.command('upgrade', ok=False)
-        branch = f'maker-upgrade-{tip[:7]}'
+        output = self.command('update', ok=False)
+        branch = f'maker-update-{tip[:7]}'
         for text in ('Conflicted files:\n  guide\n', 'merge --abort', f'branch -D {branch}', 'commit --no-edit',
-                     './bilibi upgrade again', 'nothing was pushed'):
+                     './bilibi update again', 'nothing was pushed'):
             self.assertIn(text, output)
         self.assertEqual(self.git(self.app, 'branch', '--show-current'), branch)
         self.assertEqual(published, self.git(self.root / 'shop.git', 'for-each-ref'))
         self.assertFalse(self.asked.exists())
         # An unfinished merge is uncommitted work: a rerun still publishes nothing.
-        self.assertIn('uncommitted work', self.command('upgrade', ok=False))
+        self.assertIn('uncommitted work', self.command('update', ok=False))
         self.assertFalse(self.asked.exists())
         (self.app / 'guide').write_text('our guide with maker guide two\n')
         self.git(self.app, 'add', '--all')
         self.git(self.app, 'commit', '--no-edit')
-        self.command('upgrade')
+        self.command('update')
         self.assertEqual(self.git(self.root / 'shop.git', 'show', f'{branch}:guide'), 'our guide with maker guide two')
         self.assertIn('Maker two (#7)', self.asked.read_text())
         self.assertEqual(self.git(self.app, 'branch', '--show-current'), 'main')
@@ -239,42 +239,111 @@ class UpgradeTest(unittest.TestCase):
         (self.app / 'setup.toml').write_text((self.app / 'setup.toml').read_text() + '# our versions\n')
         self.commit(self.app, 'Our record')
         self.git(self.app, 'push')
-        self.assertIn('checkout --ours -- setup.toml', self.command('upgrade', ok=False))
+        self.assertIn('checkout --ours -- setup.toml', self.command('update', ok=False))
 
-    def workspace_upgrade(self):
+    def workspace_update(self, ok=True, **extra):
         # The fixture's maker.lock is a placeholder, so skip the bootstrap's maker download and
-        # run the upgrade the bootstrap would hand over to once it has selected the recorded maker.
-        result = subprocess.run(['python3', str(self.app / 'scripts/workspace.py'), 'upgrade'], env=self.env,
-                                cwd=self.app, capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # run the update the bootstrap would hand over to once it has installed the maker's tooling.
+        result = subprocess.run(['python3', str(self.app / 'scripts/workspace.py'), 'update'], env={**self.env, **extra},
+                                cwd=self.app, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0 if ok else 1, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
-    def test_adopted_application_merges_no_maker_files(self):
-        self.maker_change()
+    def adopt(self):
         (self.app / 'maker.lock').write_text('maker = "0"\n')
         self.commit(self.app, 'Adopt')
         self.git(self.app, 'push')
+
+    def pending_lock(self, commit='8c41d07a95e2' + '0' * 28):
+        """The new maker.lock the bootstrap hands over, as it records it."""
+        path = self.root / 'maker.lock.pending'
+        path.write_text(json.dumps({'repository': MAKER_URL, 'stream': 'main', 'commit': commit, 'sha256': '5d' * 32,
+                                    'changes': {'from': '3f2a1c9e', 'compare': 'https://example.test/compare',
+                                                'adds': ['8c41d07 Explain the build cache', 'b19e4f2 Retry downloads'],
+                                                'removes': ['0badf00 Revert later']}}, indent=2) + '\n')
+        return path
+
+    def test_adopted_application_merges_no_maker_files(self):
+        self.maker_change()
+        self.adopt()
         before = self.snapshot()
-        output = self.workspace_upgrade()
-        for text in ('maker.lock with ./bilibi update', 'already at its newest release, v0.1.0', 'Nothing was changed'):
+        output = self.workspace_update()
+        for text in ('already at its newest release, v0.1.0', 'Nothing was changed'):
             self.assertIn(text, output)
+        self.assertNotIn('Already up to date with the maker', output)
         self.assertEqual(before, self.snapshot())
         self.assertFalse(self.asked.exists())
         platform, finance = self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
-        self.workspace_upgrade()
-        self.assertEqual(self.pinned('platform-upgrade-v0.2.0')['platform']['commit'], platform)
+        self.workspace_update()
+        self.assertEqual(self.pinned('platform-update-v0.2.0')['platform']['commit'], platform)
         self.assertNotIn('merge commit', self.asked.read_text())
         self.assertIn('Move the Platform to v0.2.0', self.asked.read_text())
+
+    def test_adopted_maker_lock_and_platform_move_in_one_pull_request(self):
+        self.adopt()
+        ours = self.git(self.app, 'rev-parse', 'HEAD')
+        platform, finance = self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
+        pending = self.pending_lock()
+        output = self.workspace_update(BILIBI_MAKER_LOCK=str(pending))
+        branch = 'maker-update-8c41d07'
+        self.assertFalse(pending.exists(), 'the file is deleted to say the lock was taken')
+        # One branch off the default branch: the Platform record, then the new maker.lock.
+        shop = self.root / 'shop.git'
+        self.assertEqual(self.git(shop, 'rev-list', '--count', f'main..{branch}'), '2')
+        self.assertEqual(self.git(shop, 'show', f'{branch}:maker.lock').count('8c41d07a95e2'), 1)
+        self.assertEqual(self.pinned(branch)['platform']['commit'], platform)
+        self.assertEqual(self.git(shop, 'rev-parse', 'main'), ours)
+        self.assertEqual((self.git(self.app, 'branch', '--show-current'), self.git(self.app, 'rev-parse', 'HEAD')), ('main', ours))
+        self.assertEqual((self.app / 'maker.lock').read_text(), 'maker = "0"\n')
+        asked = self.asked.read_text()
+        for text in (f'--head\n{branch}', 'Move the maker to 8c41d07 and move the Platform to v0.2.0',
+                     'Moves `maker.lock` to maker commit 8c41d07a95e2', '8c41d07 Explain the build cache',
+                     'Maker commits taken out (1)', '0badf00 Revert later', 'Compare in the maker: https://example.test/compare',
+                     '## Upgrade notes for agents', '### Platform v0.2.0', '## Database migrations'):
+            self.assertIn(text, asked)
+        self.assertNotIn('merge commit', asked)
+        self.assertIn('Opened one pull request', output)
+
+    def test_maker_lock_alone_opens_a_pull_request_without_a_platform_move(self):
+        self.adopt()
+        pending = self.pending_lock()
+        output = self.workspace_update(BILIBI_MAKER_LOCK=str(pending))
+        self.assertIn('already at its newest release', output)
+        self.assertIn('Move the maker to 8c41d07', self.asked.read_text())
+        self.assertNotIn('Upgrade notes for agents', self.asked.read_text())
+        self.assertEqual(self.git(self.root / 'shop.git', 'rev-list', '--count', 'main..maker-update-8c41d07'), '1')
+
+    def test_chosen_maker_leaves_the_platform_where_it_is(self):
+        self.adopt()
+        self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
+        pending = self.pending_lock()
+        output = self.workspace_update(BILIBI_MAKER_LOCK=str(pending), BILIBI_MAKER_ONLY='1')
+        self.assertNotIn('Platform -> v0.2.0', output)
+        self.assertEqual(self.pinned('maker-update-8c41d07')['platform']['commit'], self.platform_first)
+        self.assertNotIn('Move the Platform', self.asked.read_text())
+
+    def test_failed_pull_request_for_the_maker_lock_is_published_by_a_rerun(self):
+        self.adopt()
+        pending = self.pending_lock()
+        output = self.workspace_update(ok=False, BILIBI_MAKER_LOCK=str(pending), GH_FAILS='1')
+        self.assertIn('compare/main...maker-update-8c41d07?expand=1', output)
+        self.assertEqual(self.git(self.app, 'branch', '--show-current'), 'main')
+        self.git(self.app, 'switch', 'maker-update-8c41d07')
+        self.workspace_update()
+        self.assertIn('Move the maker to 8c41d07', self.asked.read_text())
+        self.assertEqual(self.git(self.app, 'branch', '--show-current'), 'main')
 
     def test_platform_and_official_domain_move_in_the_same_pull_request_with_notes(self):
         tip = self.maker_change()
         ours = self.git(self.app, 'rev-parse', 'HEAD')
         platform, finance = self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
-        output = self.command('upgrade')
+        output = self.command('update')
         for text in (f'Platform -> v0.2.0 ({platform[:12]})', f'finance -> 0.2.0 ({finance[:12]})',
-                     '## Upgrade notes for agents', '### Platform v0.2.0', 'Pull request 9: rename in 0.2.0'):
+                     '## Database migrations', 'No migration files change.', '## Upgrade notes for agents',
+                     '### Platform v0.2.0', 'Pull request 9: rename in 0.2.0'):
             self.assertIn(text, output)
-        branch = f'maker-upgrade-{tip[:7]}'
+        self.assertLess(output.index('## Database migrations'), output.index('## Upgrade notes for agents'))
+        branch = f'maker-update-{tip[:7]}'
         pinned = self.pinned(branch)
         self.assertEqual((pinned['platform']['commit'], pinned['domains'][0]['commit']), (platform, finance))
         manifest = self.git(self.root / 'shop.git', 'show', f'{branch}:composition/manifest.txt')
@@ -291,14 +360,23 @@ class UpgradeTest(unittest.TestCase):
         self.assertNotIn('# Upgrade notes for agents\n\nBilibi', asked)
         self.assertEqual((self.git(self.app, 'branch', '--show-current'), self.git(self.app, 'rev-parse', 'HEAD')), ('main', ours))
 
+    def test_migrations_are_listed_before_anything_is_changed(self):
+        (self.platform_author / 'apps/base/audit/migrations').mkdir(parents=True)
+        (self.platform_author / 'apps/base/audit/migrations/0042_actor_kind.sql').write_text('-- converts rows\n')
+        self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
+        output = self.command('update')
+        self.assertIn('### Platform\n\n```\nA apps/base/audit/migrations/0042_actor_kind.sql\n```', output)
+        self.assertLess(output.index('0042_actor_kind.sql'), output.index('Opened one pull request'))
+        self.assertIn('A apps/base/audit/migrations/0042_actor_kind.sql', self.asked.read_text())
+
     def test_platform_alone_moves_across_every_release_and_shows_each_notes(self):
         self.release_platform('0.2.0', '>=0.2.0, <0.4.0')
         platform, finance = self.release_platform('0.3.0', '>=0.3.0, <0.4.0')
-        output = self.command('upgrade')
+        output = self.command('update')
         self.assertIn('Already up to date with the maker', output)
         self.assertLess(output.index('### Platform v0.2.0'), output.index('### Platform v0.3.0'))
         self.assertNotIn('### Platform v0.1.0', output)
-        self.assertEqual(self.pinned('platform-upgrade-v0.3.0')['platform']['commit'], platform)
+        self.assertEqual(self.pinned('platform-update-v0.3.0')['platform']['commit'], platform)
         asked = self.asked.read_text()
         self.assertIn('Move the Platform to v0.3.0', asked)
         self.assertIn('rename in 0.2.0', asked)
@@ -309,7 +387,7 @@ class UpgradeTest(unittest.TestCase):
         self.releases['0.2.0'] = self.platform_release('0.2.0')
         self.publish_catalogue()
         before = self.snapshot()
-        output = self.command('upgrade')
+        output = self.command('update')
         self.assertIn('finance has no release for Platform v0.2.0', output)
         self.assertIn('Nothing was changed', output)
         self.assertEqual(before, self.snapshot())
@@ -318,9 +396,9 @@ class UpgradeTest(unittest.TestCase):
     def test_component_outside_the_catalogue_keeps_its_commit(self):
         self.releases['0.2.0'] = self.platform_release('0.2.0')
         self.publish_catalogue(finance_listed=False)
-        output = self.command('upgrade')
+        output = self.command('update')
         self.assertIn('finance: not an official component, so it stays', output)
-        self.assertEqual(self.pinned('platform-upgrade-v0.2.0')['domains'][0]['commit'], self.finance_first)
+        self.assertEqual(self.pinned('platform-update-v0.2.0')['domains'][0]['commit'], self.finance_first)
 
     def test_platform_never_moves_back(self):
         newer = self.platform_release('0.1.1-dev', notes=None)
@@ -328,14 +406,14 @@ class UpgradeTest(unittest.TestCase):
         self.commit(self.app, 'Unreleased Platform')
         self.git(self.app, 'push')
         before = self.snapshot()
-        self.assertIn('already past its newest release, v0.1.0', self.command('upgrade'))
+        self.assertIn('already past its newest release, v0.1.0', self.command('update'))
         self.assertEqual(before, self.snapshot())
 
     def test_failed_pin_changes_nothing(self):
         (self.platform_author / 'scripts/discover-modules.py').write_text('raise SystemExit("broken discovery")\n')
         self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
         before = self.snapshot()
-        output = self.command('upgrade', ok=False)
+        output = self.command('update', ok=False)
         self.assertIn('broken discovery', output)
         self.assertIn('cannot pin the new Platform versions', output)
         self.assertIn('nothing was changed', output)
@@ -347,11 +425,11 @@ class UpgradeTest(unittest.TestCase):
         self.commit(self.maker, 'Maker record')
         self.git(self.maker, 'push')
         platform, _ = self.release_platform('0.2.0', '>=0.2.0, <0.3.0')
-        self.assertIn('checkout --ours -- setup.toml', self.command('upgrade', ok=False))
+        self.assertIn('checkout --ours -- setup.toml', self.command('update', ok=False))
         self.git(self.app, 'checkout', '--ours', '--', 'setup.toml')
         self.git(self.app, 'add', '--all')
         self.git(self.app, 'commit', '--no-edit')
-        self.command('upgrade')
+        self.command('update')
         asked = self.asked.read_text()
         self.assertIn('Maker record', asked)
         self.assertIn('### Platform v0.2.0', asked)
@@ -362,7 +440,7 @@ class UpgradeTest(unittest.TestCase):
             with self.subTest(name=name):
                 saved = (self.app / name).read_bytes() if (self.app / name).exists() else None
                 (self.app / name).write_text(text)
-                output = self.refused('uncommitted work', 'rerun ./bilibi upgrade')
+                output = self.refused('uncommitted work', 'rerun ./bilibi update')
                 self.assertIn(name, output)
                 self.assertEqual((self.app / name).read_text(), text)
                 self.assertEqual(self.git(self.app, 'rev-parse', 'upstream/main'), self.git(self.app, 'rev-parse', 'HEAD^'))
@@ -386,7 +464,7 @@ class UpgradeTest(unittest.TestCase):
 
     def test_already_up_to_date_changes_nothing(self):
         before = self.snapshot()
-        output = self.command('upgrade')
+        output = self.command('update')
         for text in ('Already up to date with the maker', 'already at its newest release, v0.1.0', 'Nothing was changed'):
             self.assertIn(text, output)
         self.assertEqual(before, self.snapshot())
@@ -395,19 +473,23 @@ class UpgradeTest(unittest.TestCase):
     def test_starts_only_from_a_default_branch_level_with_origin(self):
         self.maker_change()
         self.git(self.app, 'commit', '--allow-empty', '-m', 'Unpushed')
-        self.refused('up-to-date main branch', './bilibi update')
+        self.refused('commits are not in refs/remotes/origin/main', 'push')
         self.git(self.app, 'reset', '--hard', 'HEAD^')
-        self.git(self.app, 'switch', '--create', 'feature')
-        self.refused('up-to-date main branch')
+        # Restoring works on any branch; moving the maker and Platform needs the default branch.
+        self.git(self.app, 'switch', '--create', 'feature', '--track', 'origin/main')
+        self.refused('up-to-date main branch', 'switch main')
         self.git(self.app, 'switch', '--detach')
-        self.refused('up-to-date main branch')
+        self.refused('detached HEAD')
+
+    def test_nothing_to_move_needs_no_default_branch_or_gh(self):
+        self.git(self.app, 'switch', '--create', 'feature', '--track', 'origin/main')
+        self.assertIn('Nothing was changed', self.command('update'))
+        self.assertFalse(self.asked.exists())
 
     def test_origin_must_be_the_owners_github_repository(self):
         self.maker_change()
-        for url in (MAKER_URL, str(self.root / 'shop.git')):
-            with self.subTest(url=url):
-                self.git(self.app, 'remote', 'set-url', 'origin', url)
-                self.refused('origin must be your own application repository')
+        self.git(self.app, 'remote', 'set-url', 'origin', str(self.root / 'shop.git'))
+        self.refused('origin must be your own application repository')
 
     def test_unlinked_history_points_to_the_guide(self):
         self.maker_change()
@@ -419,15 +501,23 @@ class UpgradeTest(unittest.TestCase):
 
     def test_failed_pull_request_keeps_the_pushed_branch_and_says_what_to_open(self):
         tip = self.maker_change()
-        output = self.command('upgrade', ok=False, GH_FAILS='1')
-        branch = f'maker-upgrade-{tip[:7]}'
+        output = self.command('update', ok=False, GH_FAILS='1')
+        branch = f'maker-update-{tip[:7]}'
         self.assertIn(f'https://github.com/acme/shop/compare/main...{branch}?expand=1', output)
         self.assertIn('merge commit, not a squash', output)
         self.assertEqual(self.git(self.root / 'shop.git', 'rev-parse', f'{branch}^2'), tip)
         self.assertEqual(self.git(self.app, 'branch', '--show-current'), 'main')
 
-    def test_help_lists_upgrade(self):
-        self.assertIn('  upgrade ', self.command('help'))
+    def test_upgrade_is_gone(self):
+        help_text = self.command('help')
+        self.assertIn('  update ', help_text)
+        self.assertNotIn('upgrade       ', help_text)
+        self.assertNotIn('upgrade would', help_text)
+        result = subprocess.run([str(self.app / 'bilibi'), 'upgrade'], env=self.env, cwd=self.root,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid choice: 'upgrade'", result.stderr)
+        self.assertFalse(self.asked.exists())
 
 
 if __name__ == '__main__':

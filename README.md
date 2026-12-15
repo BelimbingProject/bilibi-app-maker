@@ -96,7 +96,7 @@ git commit -m "Adopt versioned shared maker tooling"
 git push
 ```
 
-Your folder now has two remotes. `origin` is your application, where you push. `upstream` is the maker. `./bilibi update` takes its later tooling improvements without merging maker files, and records the maker version in `maker.lock`. `./bilibi upgrade` moves the Platform to its newest recommended release, and in an application that still carries copied maker files it also merges them, through one pull request. See [Take maker updates](docs/guides/maker-updates.md).
+Your folder now has two remotes. `origin` is your application, where you push. `upstream` is the maker. `./bilibi update` is the one command that keeps you current: it takes the newest maker (recorded in `maker.lock`, or merged into an application that still carries copied maker files) and moves the Platform to its newest recommended release, all through one pull request. See [Take maker updates](docs/guides/maker-updates.md).
 
 > [!WARNING]
 > Clone the maker as shown. A copy made any other way, such as a downloaded ZIP file, has none of the maker's history. First setup requires a Git checkout and verifies retained managed scripts against official maker history. Customized managed scripts need an explicit port before setup can continue.
@@ -119,7 +119,7 @@ Check asks about each part with new commits. Say yes to use them and save the bu
 - [Working with an AI assistant](docs/guides/ai-assistants.md): `./bilibi mcp` lets Claude or Codex run your application's commands on your computer, with a preview and your confirmation before each change. It is separate from the `/mcp` inside a running Bilibi, which does business work.
 - [Private sources](docs/guides/private-sources.md): `./bilibi connect-private-sources` lets checks read your private Domains and Extensions.
 - [Connecting servers](docs/guides/connecting-servers.md): `./bilibi connect-servers` lets your servers read a private application's releases without a token that expires.
-- [Taking maker updates](docs/guides/maker-updates.md): `./bilibi update` for adopted applications (`maker.lock`, going back, one-time adoption, recovery) and `./bilibi upgrade` for merging maker files and moving the Platform.
+- [Taking maker updates](docs/guides/maker-updates.md): `./bilibi update` takes the newest maker and Platform in one pull request (`maker.lock`, going back, one-time adoption, recovery).
 - [Application repositories](docs/guides/about.md): where changes belong and what the maker provides.
 
 ## CI runners

@@ -27,12 +27,12 @@ import choose as guide
 import github_release
 import jobs
 import native_builder
-import platform_upgrade
 import previews
 import private_sources
 import server_access
 import recipe
 import publish
+import update_request
 
 ROOT, PLATFORM, BUILD = recipe.ROOT, recipe.PLATFORM, recipe.BUILD
 TOOLS = Path(__file__).resolve().parent.parent
@@ -195,7 +195,7 @@ def git_step(folder, *args):
     return shlex.join(['git', '-C', str(folder), *args])
 
 
-def update_clean(folder, generated=None, command='update'):
+def update_clean(folder, generated=None):
     """Only byte-for-byte known generated output may be replaced by update."""
     recipe.checkout(folder)
     changes = run('git', 'status', '--porcelain=v1', '-z', '--untracked-files=all', cwd=folder, capture=True)
@@ -212,7 +212,7 @@ def update_clean(folder, generated=None, command='update'):
             allowed.append(path)
             continue
         raise ValueError(f'{folder}: uncommitted work ({path}); inspect with '
-                         f'{git_step(folder, "status", "--short")}, then commit or stash it yourself and rerun ./bilibi {command}')
+                         f'{git_step(folder, "status", "--short")}, then commit or stash it yourself and rerun ./bilibi update')
     return allowed
 
 
@@ -249,6 +249,15 @@ def origin_serves(url, commit):
 
 
 def update():
+    """Restore the saved sources, then propose the newest maker and Platform in one pull request."""
+    this = sys.modules[__name__]
+    if update_request.resume(this):
+        return
+    restore()
+    update_request.propose(this)
+
+
+def restore():
     """Fast-forward the application, then restore its saved source composition."""
     update_clean(ROOT)
     branch = run('git', 'branch', '--show-current', capture=True).strip()
@@ -372,13 +381,13 @@ def connect_servers(given):
     server_access.connect(application_repository('connect-servers'), given)
 
 
-def pin(moved, command='upgrade'):
+def pin(moved, command='update'):
     """The three record files for moved versions, prepared in a candidate as ./bilibi check does, without a build.
 
     The candidate uses the tooling that is running now: the reviewed default branch, or the
     maker.lock tooling. Nothing just fetched from the maker is run."""
     BUILD.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=BUILD.name + '-upgrade-', dir=BUILD.parent) as temp:
+    with tempfile.TemporaryDirectory(prefix=BUILD.name + '-update-', dir=BUILD.parent) as temp:
         candidate = Path(temp)
         copy_build_files(candidate)
         (candidate / 'setup.toml').write_text(serialize({'domains': [], 'extensions': [], **moved}))
@@ -390,158 +399,10 @@ def pin(moved, command='upgrade'):
                             'scripts/recipe.py', 'record-candidate'], env=env, check=True)
             recipe.check_record(candidate)
         except (ValueError, subprocess.CalledProcessError) as error:
-            what = 'the new Platform versions' if command == 'upgrade' else 'these versions'
+            what = 'the new Platform versions' if command == 'update' else 'these versions'
             raise ValueError(f'{ROOT}: cannot pin {what} ({error}); nothing was changed. Fix the '
                              f'cause shown above, then rerun ./bilibi {command}') from error
         return {name: (candidate / name).read_bytes() for name in RECORD_FILES}
-
-
-def upgrade_request(repository, default, branch, published):
-    """What the upgrade brings, where to compare it, and how to merge: all an owner needs to review."""
-    sections, titles = [], []
-    merges = run('git', 'rev-list', '--merges', '--parents', f'{published}..HEAD', capture=True).split()
-    if merges:
-        # The newest merge on the branch is the maker's tip; its first parent is this application.
-        tip = merges[2]
-        fork = run('git', 'merge-base', published, tip, capture=True).strip()
-        commits = run('git', 'log', '--oneline', f'{published}..{tip}', capture=True).splitlines()
-        listed = commits[:200] + ([f'... and {len(commits) - 200} more'] if len(commits) > 200 else [])
-        # A code block: "#12" and "@name" in maker subjects must not link into this repository.
-        sections.append('Merges the maker\'s improvements into this application.\n\n'
-                        '**Merge this pull request with a merge commit, not a squash.** A squash drops the link to the '
-                        'maker, and the next upgrade would bring the same changes in again.\n\n'
-                        f'Maker commits ({len(commits)}):\n\n```\n' + '\n'.join(listed) + '\n```\n\n'
-                        f'Compare in the maker: {MAKER.removesuffix(".git")}/compare/{fork}...{tip}\n')
-        titles.append(f'Merge maker updates ({tip[:7]})')
-    old, _ = recipe.validate_recipe(tomllib.loads(run('git', 'show', f'{published}:setup.toml', capture=True)))
-    new, _ = recipe.recipe()
-    if old['platform'] != new['platform']:
-        with tempfile.TemporaryDirectory(prefix='bilibi-platform-') as folder:
-            text = platform_upgrade.report(old, new, platform_upgrade.Objects(folder))
-        sections.append(text)
-        crossed = re.findall(r'^### Platform (v\S+)$', text, re.M)
-        titles.append(f'move the Platform to {crossed[-1]}' if crossed else 'move the Platform')
-    if not titles:
-        raise ValueError(f'{ROOT}: branch {branch} brings nothing new; run {git_step(ROOT, "switch", default)} '
-                         'and rerun ./bilibi upgrade')
-    title = ' and '.join(titles)
-    title = title[0].upper() + title[1:]
-    merge_note = ', and merge it with a merge commit, not a squash' if merges else ''
-    by_hand = f'open https://github.com/{repository}/compare/{default}...{branch}?expand=1 yourself{merge_note}'
-    try:
-        run('git', 'push', '--set-upstream', 'origin', branch)
-    except subprocess.CalledProcessError as error:
-        raise ValueError(f'{ROOT}: the upgrade is ready on branch {branch}, but the push to origin failed; fix the '
-                         f'cause shown above, then rerun ./bilibi upgrade from this branch') from error
-    opened = subprocess.run(['gh', 'pr', 'create', '--repo', repository, '--base', default, '--head', branch,
-                             '--title', title, '--body', '\n'.join(sections)], cwd=ROOT, check=False).returncode == 0
-    run('git', 'switch', default)
-    if not opened:
-        raise ValueError(f'{ROOT}: branch {branch} is pushed, but the pull request was not opened; {by_hand}')
-    print(f'Opened one pull request: {title}. Review it, then merge it{merge_note.removeprefix(", and merge it")}. '
-          'After it merges, run ./bilibi update.')
-
-
-def upgrade_platform():
-    """The moved setup and the record files to commit, or None when the Platform stays."""
-    saved, _ = recipe.recipe()
-    with tempfile.TemporaryDirectory(prefix='bilibi-platform-') as folder:
-        objects = platform_upgrade.Objects(folder)
-        moved, lines, release = platform_upgrade.plan(saved, objects)
-        if moved is None:
-            print(lines[0])
-            return None
-        # The terminal shows every note in full; the pull request links any that are too long for GitHub.
-        print(platform_upgrade.report(saved, moved, objects, lines, limit=None), flush=True)
-    return moved, pin(moved), release
-
-
-def upgrade():
-    """Merge the maker's reviewed-by-pull-request updates and move the Platform; never run what was just fetched."""
-    adopted = (ROOT / 'maker.lock').exists()
-    update_clean(ROOT, command='upgrade')
-    if not adopted and remote_url('upstream') != MAKER:
-        action = 'set-url' if remote_url('upstream') else 'add'
-        raise ValueError(f'{ROOT}: the upstream remote must be exactly {MAKER}; inspect with '
-                         f'{git_step(ROOT, "remote", "-v")}, then run {git_step(ROOT, "remote", action, "upstream", MAKER)} '
-                         'and rerun ./bilibi upgrade')
-    repository = application_repository('upgrade')
-    if not shutil.which('gh'):
-        raise ValueError('Install the GitHub CLI (gh) and sign in with gh auth login, then rerun ./bilibi upgrade.')
-    try:
-        listing = run('git', 'ls-remote', '--symref', 'origin', 'HEAD', capture=True).splitlines()
-    except subprocess.CalledProcessError as error:
-        raise ValueError(f'{ROOT}: cannot reach origin; check with {git_step(ROOT, "ls-remote", "origin")}, '
-                         'then rerun ./bilibi upgrade') from error
-    default = next((line.split()[1].removeprefix('refs/heads/') for line in listing if line.startswith('ref: ')), None)
-    published = next((line.split()[0] for line in listing if not line.startswith('ref: ')), None)
-    if not default or not published:
-        raise ValueError(f'{ROOT}: origin has no default branch yet; push your application first '
-                         '(see "Start here" in README.md), then rerun ./bilibi upgrade')
-    branch = run('git', 'branch', '--show-current', capture=True).strip()
-    head = run('git', 'rev-parse', 'HEAD', capture=True).strip()
-    if (branch.startswith(('maker-upgrade-', 'platform-upgrade-')) and head != published
-            and subprocess.run(['git', 'merge-base', '--is-ancestor', published, 'HEAD'], cwd=ROOT, check=False).returncode == 0):
-        # A merge that stopped on a conflict was finished by hand, or a push failed; only publishing remains.
-        return upgrade_request(repository, default, branch, published)
-    if branch != default or head != published:
-        raise ValueError(f'{ROOT}: upgrade starts from an up-to-date {default} branch; run '
-                         f'{git_step(ROOT, "switch", default)} and ./bilibi update, push any commits of your own, '
-                         'then rerun ./bilibi upgrade')
-    tip = None
-    if adopted:
-        print('Maker: this application takes maker updates in maker.lock with ./bilibi update, so upgrade merges no maker files.')
-    else:
-        try:
-            run('git', 'fetch', '--no-tags', 'upstream', '+refs/heads/main:refs/remotes/upstream/main')
-        except subprocess.CalledProcessError as error:
-            raise ValueError(f'{ROOT}: cannot fetch the maker; check with {git_step(ROOT, "ls-remote", "upstream")}, '
-                             'then rerun ./bilibi upgrade') from error
-        tip = run('git', 'rev-parse', 'upstream/main', capture=True).strip()
-        if subprocess.run(['git', 'merge-base', '--is-ancestor', tip, 'HEAD'], cwd=ROOT, check=False).returncode == 0:
-            print('Already up to date with the maker.')
-            tip = None
-        elif subprocess.run(['git', 'merge-base', 'HEAD', tip], cwd=ROOT, stdout=subprocess.DEVNULL, check=False).returncode:
-            raise ValueError(f'{ROOT}: this history is not linked to the maker, so its updates cannot merge; '
-                             f'follow "If your history is not linked to the maker yet" in {MAKER_GUIDE} once, '
-                             'then rerun ./bilibi upgrade')
-    # Pin before anything changes here: a Platform problem stops the upgrade with nothing to undo.
-    platform = upgrade_platform()
-    if tip is None and platform is None:
-        print('Nothing was changed.')
-        return
-    branch = f'maker-upgrade-{tip[:7]}' if tip else f'platform-upgrade-{platform[2]}'
-    if subprocess.run(['git', 'show-ref', '--verify', '--quiet', f'refs/heads/{branch}'], cwd=ROOT, check=False).returncode == 0:
-        raise ValueError(f'{ROOT}: branch {branch} already exists from an earlier upgrade; continue it with '
-                         f'{git_step(ROOT, "switch", branch)} and ./bilibi upgrade, or remove it with '
-                         f'{git_step(ROOT, "branch", "-D", branch)} and rerun ./bilibi upgrade')
-    run('git', 'switch', '--create', branch)
-    if platform:
-        for name, data in platform[1].items():
-            (ROOT / name).write_bytes(data)
-        run('git', 'add', '--', *RECORD_FILES)
-        run('git', '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '-m', f'Move the Platform to {platform[2]}')
-    if tip:
-        # The merged scripts are not run here: they first reach a machine through the reviewed pull request.
-        merged = subprocess.run(['git', 'merge', '--no-ff', '--no-edit', '-m', f'Merge maker updates ({tip[:7]})', tip],
-                                cwd=ROOT, check=False).returncode == 0
-        if not merged:
-            conflicts = [path for path in run('git', 'diff', '--name-only', '--diff-filter=U', '-z', capture=True).split('\0') if path]
-            abort = (f'{git_step(ROOT, "merge", "--abort")}, {git_step(ROOT, "switch", default)} and '
-                     f'{git_step(ROOT, "branch", "-D", branch)}')
-            if not conflicts:
-                raise ValueError(f'{ROOT}: the merge did not finish, for the reason shown above; to go back, run {abort}')
-            record = [path for path in conflicts if path in RECORD_FILES]
-            raise ValueError(
-                f'{ROOT}: the maker and your application changed the same lines. The merge is paused on branch {branch}; '
-                'nothing was pushed.\nConflicted files:\n' + ''.join(f'  {path}\n' for path in conflicts)
-                + (f'{", ".join(record)}: your application\'s own saved versions; keep yours with '
-                   f'{git_step(ROOT, "checkout", "--ours", "--", *record)}.\n' if record else '')
-                + 'To finish: edit each file to keep what you need from both sides, then run '
-                f'{git_step(ROOT, "add", "--all")}, {git_step(ROOT, "commit", "--no-edit")} and ./bilibi upgrade again '
-                'to push and open the pull request.\n'
-                f'To give up and go back: {abort}.')
-    upgrade_request(repository, default, branch, published)
 
 
 REPOSITORY_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+')
@@ -606,7 +467,7 @@ def own(repository):
     else:
         own_step('git', 'remote', 'rename', 'origin', 'upstream')
         if remote_url('upstream') != MAKER:
-            # ./bilibi upgrade and update accept only this exact maker address.
+            # ./bilibi update accepts only this exact maker address.
             own_step('git', 'remote', 'set-url', 'upstream', MAKER)
         own_step('git', 'remote', 'add', 'origin', url)
     # Without a default, gh would open later pull requests against the maker.
@@ -1099,13 +960,13 @@ def show_logs(identity, lines):
     print(jobs.log(ROOT, identity, lines))
 
 
-COMMANDS = ('help', 'start', 'stop', 'choose', 'update', 'upgrade', 'own', 'add', 'status', 'setup', 'pin', 'check',
+COMMANDS = ('help', 'start', 'stop', 'choose', 'update', 'own', 'add', 'status', 'setup', 'pin', 'check',
             'release', 'connect-private-sources', 'connect-servers', 'logs', 'jobs', 'builds', 'insight', 'mcp')
 
 
 # Commands that can run for more than about ten seconds say how long they took.
 # start is not here: it hands over to the Platform, which prints its own "Started in" line.
-TIMED = ('setup', 'add', 'update', 'upgrade', 'pin', 'check', 'release')
+TIMED = ('setup', 'add', 'update', 'pin', 'check', 'release')
 
 
 # A ValueError is a refusal (bad arguments, "run check first"). A refusal that
@@ -1188,7 +1049,7 @@ def main():
         print('This is a Bilibi application: your own product, built on Bilibi.\n'
               'To change Bilibi itself, work in https://github.com/BelimbingProject/bilibi instead.\n\n'
               'Usage: ./bilibi <command>\n'
-              'setup, add, update, upgrade, pin, check and release end by saying how long they took.\n\n'
+              'setup, add, update, pin, check and release end by saying how long they took.\n\n'
               'Run your application on this computer\n'
               '  start         Install anything missing and run the application. The first\n'
               '                start opens it in your browser.\n'
@@ -1208,10 +1069,13 @@ def main():
               '                (or use an empty one), make it origin, keep the maker as\n'
               '                upstream, and push main.\n\n'
               'Work with your team\n'
-              '  update        Get your team\'s changes and saved source versions. After\n'
-              '                first setup it first moves maker.lock to the newest\n'
-              '                maker and lists the maker commits; commit maker.lock in a PR.\n'
-              '                --to <commit> or --back returns to an earlier maker.\n'
+              '  update        Get your team\'s changes and saved source versions, then take\n'
+              '                the newest maker and move the Platform and official Domains\n'
+              '                and Extensions to the newest recommended release, showing\n'
+              '                the maker commits, migrations and upgrade notes first.\n'
+              '                One pull request holds every change for you to review.\n'
+              '                --to <commit> or --back picks the maker and leaves the\n'
+              '                Platform where it is (needs maker.lock).\n'
               '\n'
               'Before a release\n'
               '  pin           Save the versions you have mounted, including a private Domain\n'
@@ -1233,17 +1097,12 @@ def main():
               '                Let servers read a private application\'s releases for good:\n'
               '                creates a read-only GitHub App and puts it on each server.\n'
               '                docs/guides/connecting-servers.md explains each step.\n\n'
-              'Stay current with the maker\n'
-              '  upgrade       Move the Platform and official Domains and Extensions to the newest\n'
-              '                recommended release, show its upgrade notes and, without maker.lock,\n'
-              '                merge the maker\'s files: one pull request for you to review.\n'
-              '                docs/guides/maker-updates.md explains update and upgrade.\n\n'
               'With an AI assistant\n'
               '  mcp           Serve these commands to Claude or Codex on this computer;\n'
               '                docs/guides/ai-assistants.md shows the registration.\n'
               '  <command> --preview\n'
-              '                Show what start, stop, add, update, pin, check, release or\n'
-              '                upgrade would do, and change nothing.\n'
+              '                Show what start, stop, add, update, pin, check or release\n'
+              '                would do, and change nothing.\n'
               '  builds [<id>|--compare <id1> <id2>|--html] [--json]\n'
               '                Show local builds step by step with usual times, one run,\n'
               '                a comparison, or write the grid as one HTML file.\n'
