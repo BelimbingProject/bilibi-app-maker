@@ -161,6 +161,8 @@ GitHub stores the signed provenance separately from the release assets. Servers 
 
 `release.json` includes both `reference` and `commit` for containers because the existing upload preview and installer result use those different names. Extension identities are recorded and checked against the program; the current Platform upload preview does not display Extensions.
 
+`release.json` also records `setup.built_at`, the UTC instant when the archive was packaged, as `YYYY-MM-DDTHH:MM:SSZ`. The status bar reads it to show a nightly's build time (`build mmdd-hhmm`) instead of only its date. `package.py --built-at` fixes the value (the default is the current time), and the release workflow passes one value to both packaging and its determinism check so the same bytes package identically. Alongside `app-vX.Y.Z`, `package.py` accepts a `nightly-YYYY-MM-DD` or `nightly-YYYY-MM-DD-HHMM` tag for nightly builds.
+
 ## Build requirements
 
 Only Linux x86-64 (`x86_64-unknown-linux-gnu`) is supported by this maker today. `rust-toolchain.toml` pins Rust 1.99.0. `builder.toml` pins Node 24.6.0, Zig 0.14.1 and cargo-zigbuild 0.24.1, including download checksums. PostgreSQL 18 runs natively for check.

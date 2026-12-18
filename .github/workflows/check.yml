@@ -123,8 +123,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          "$BILIBI_TOOLS/scripts/builder.sh" python3 "$BILIBI_TOOLS/scripts/package.py" --tag "$RELEASE_TAG" --repository "$GITHUB_REPOSITORY"
-          "$BILIBI_TOOLS/scripts/builder.sh" python3 "$BILIBI_TOOLS/scripts/verify-package.py" --tag "$RELEASE_TAG" --repository "$GITHUB_REPOSITORY"
+          BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          "$BILIBI_TOOLS/scripts/builder.sh" python3 "$BILIBI_TOOLS/scripts/package.py" --tag "$RELEASE_TAG" --repository "$GITHUB_REPOSITORY" --built-at "$BUILT_AT"
+          "$BILIBI_TOOLS/scripts/builder.sh" python3 "$BILIBI_TOOLS/scripts/verify-package.py" --tag "$RELEASE_TAG" --repository "$GITHUB_REPOSITORY" --built-at "$BUILT_AT"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: inputs.release_tag != ''
         with:
