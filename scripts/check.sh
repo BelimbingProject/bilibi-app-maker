@@ -71,7 +71,7 @@ else
 fi
 stage format cargo fmt --all -- --check
 stage clippy cargo clippy --workspace --all-targets --target "$target" --locked --timings -- -D warnings
-stage compile-release cargo zigbuild --workspace --release --target "$target.$BILIBI_GLIBC" --locked --timings
+stage compile-release python3 "$root/scripts/release_build.py" "$target.$BILIBI_GLIBC"
 stage verify-binaries python3 "$root/scripts/native_builder.py" --verify-binaries
 stage verify-composition python3 "$root/scripts/recipe.py" verify
 app="$CARGO_TARGET_DIR/$target/release/bilibi-web"
