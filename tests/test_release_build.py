@@ -32,7 +32,13 @@ class ReleaseBuildTest(unittest.TestCase):
                     f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n'
                 )
                 (package / 'src/main.rs').write_text(source + '\n')
-            subprocess.run(['cargo', 'generate-lockfile'], cwd=root, check=True, capture_output=True)
+            # The CI test phase runs before the pinned Rust toolchain is installed.
+            # A rustup shim can exist without a usable toolchain in this directory.
+            cargo_version = subprocess.run(['cargo', '--version'], cwd=root, capture_output=True, text=True)
+            if cargo_version.returncode:
+                self.skipTest(f'Cargo toolchain is unavailable: {cargo_version.stderr.strip()}')
+            lock = subprocess.run(['cargo', 'generate-lockfile'], cwd=root, capture_output=True, text=True)
+            self.assertEqual(lock.returncode, 0, lock.stderr)
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             cargo = bin_dir / 'cargo'
