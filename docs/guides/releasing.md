@@ -27,6 +27,8 @@ To save your choices now and test later, run `./bilibi pin`. It asks the same qu
 
 Each source URL must use HTTPS without credentials and each commit must be a full lowercase 40-character ID. Domains and Extensions also need their declared `id`. Domains and Extensions are optional. Keep each part's `origin` at the URL in the saved record.
 
+The release build excludes workspace packages under `fixtures/walkthrough`; they are proof programs, not application artifacts. Check still formats and lints all workspace targets.
+
 Checks with no accepted changes restore the saved dependency lock. They do not choose new dependencies. The release workflow on GitHub always builds only the committed record, even if `--yes` is supplied. It never asks about local sources or updates the record.
 
 Run the combined gates with a **separate empty disposable PostgreSQL 18 database**:
