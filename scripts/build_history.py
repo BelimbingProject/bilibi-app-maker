@@ -206,7 +206,9 @@ def _trigger_and_runner(cgroup_path):
 
 def _probe_version(*args, cwd=None):
     try:
-        res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1.0, check=False)
+        # A probe must not start a toolchain install: its timeout would leave it half done.
+        res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1.0, check=False,
+                             env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"})
         return res.stdout.strip().splitlines()[0] if res.returncode == 0 and res.stdout.strip() else None
     except (OSError, subprocess.TimeoutExpired):
         return None

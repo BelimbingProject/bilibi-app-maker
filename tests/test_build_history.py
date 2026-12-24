@@ -328,6 +328,20 @@ class BuildHistoryTest(unittest.TestCase):
         for key, value in fresh.items():
             self.assertEqual(toolchain[key], value)
 
+    def test_version_probe_does_not_install_a_missing_toolchain(self):
+        # Stands in for rustup's proxy, which installs a missing pinned toolchain
+        # unless RUSTUP_AUTO_INSTALL=0.
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        installed = self.root / "installed"
+        rustc = bin_dir / "rustc"
+        rustc.write_text(f'#!/bin/sh\n[ "$RUSTUP_AUTO_INSTALL" = 0 ] && exit 1\n: > "{installed}"\n')
+        rustc.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}):
+            os.environ.pop("RUSTUP_AUTO_INSTALL", None)
+            build_history.start_run(self.root, "check")
+        self.assertFalse(installed.exists())
+
     def test_timing_report_does_not_leak_across_stages(self):
         timings_dir = self.root / "build/target/cargo-timings"
         timings_dir.mkdir(parents=True)
