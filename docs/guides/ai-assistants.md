@@ -117,7 +117,7 @@ The commands it can preview and apply are `start`, `stop`, `add`, `update`, `pin
 Because a wrong step can replace your saved versions or publish a release, nothing changes until you have seen a preview and agreed to it.
 
 1. The assistant asks for a **preview**. It names the application folder, the exact actions and what they mean. A preview changes nothing.
-2. **You confirm in your AI app.** Claude Code and Codex show the same preview in a question of their own, sent by the app-maker, and wait for your answer. An AI app that cannot show such a question asks you to approve the `apply` tool call instead; keep that approval switched on for this server. The assistant has no way to confirm for you. If your AI app returns a terminal command for an update or release, run it in your terminal.
+2. **You confirm in your AI app.** Claude Code and Codex show the same preview in a question of their own, sent by the app-maker, and wait for your answer. An AI app that cannot show such a question asks you to approve the `apply` tool call instead; keep that approval switched on for this server. In such an app, `apply` does not run `update`, `release` or `publish`: it gives you the terminal command to run yourself. The assistant has no way to confirm for you.
 3. The command runs, **only if nothing changed in between**. A preview is good for 15 minutes and for one use. If a source moved, a file was edited or the application was started or stopped after the preview, the app-maker refuses and the assistant must show you a new one.
 
 **Publishing a release is always a second confirmation.** `release` builds the release on GitHub and leaves it as a draft; `publish` is its own preview and its own yes, because a published release can never be changed.
