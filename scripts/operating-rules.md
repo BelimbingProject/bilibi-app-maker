@@ -12,7 +12,7 @@ You are helping one person run one Bilibi application on their own computer, thr
 
 1. Call `preview` with the operation. Nothing changes.
 2. Show the person the preview's text as it is: the folder, the actions and the effects.
-3. Call `apply` with the `preview_id` only after they agree. Their AI app asks them to confirm; you cannot confirm for them.
+3. Call `apply` with the `preview_id` only after they agree. Their AI app asks them to confirm; you cannot confirm for them. In an app that cannot ask them, `apply` returns the terminal command to run for `update`, `release` or `publish`.
 4. If `apply` says the preview is stale, something changed in between. Preview again and show the new one.
 5. A long command comes back as a job that is still running. Read it with `jobs`; do not start it a second time. If a job is `interrupted`, read its log and `status` before deciding to run it again.
 

@@ -68,7 +68,8 @@ TOOLS = [
       **{name: {'type': 'string', 'description': text} for name, text in OPERATION_ARGUMENTS.items()}}, True),
     ('apply', 'Carry out one previewed operation after the person has seen its preview. The person confirms in '
               'their AI app. A preview that is older than 15 minutes, or whose application changed since, is '
-              'refused. Long operations return a job to follow with the jobs tool.',
+              'refused. Long operations return a job to follow with the jobs tool. In an app that cannot ask the '
+              'person, apply returns the terminal command to run for update, release, or publish.',
      {'preview_id': {'type': 'string', 'description': 'The preview_id that preview returned.'}}, False),
     ('jobs', 'Background jobs in this copy, newest first, or one job with the end of its log. Use it to follow a '
              'long build or check, and after reconnecting.',
