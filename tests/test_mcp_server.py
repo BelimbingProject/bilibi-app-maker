@@ -380,8 +380,8 @@ class RunTest(McpFixture):
         # Tool installation and the launcher are the replaced boundary; the hand-off is real.
         workspace = self.app / 'scripts/workspace.py'
         text = workspace.read_text()
-        self.assertEqual(text.count('    first_start()\n    setup()\n'), 1)
-        workspace.write_text(text.replace('    first_start()\n    setup()\n', '    first_start()\n'))
+        self.assertEqual(text.count('    app_state.record_run(ROOT)\n    setup()\n'), 1)
+        workspace.write_text(text.replace('    app_state.record_run(ROOT)\n    setup()\n', '    app_state.record_run(ROOT)\n'))
         state = self.app / 'scripts/app_state.py'
         state.write_text(state.read_text() + "\nPREREQUISITES = ('git', 'bash')\n")
         (self.platform / 'scripts/fixture-launcher.py').write_text(LAUNCHER)
@@ -418,6 +418,10 @@ class RunTest(McpFixture):
         self.assertEqual((run['ready'], run['job']), (True, started['job']['id']))
         self.assertIn('already running', client.ok('preview', operation='start')['nothing_to_do'])
         self.assertIn('already running', self.command('start', '--background'))
+        record = self.app / '.local/run.json'
+        before = record.read_bytes()
+        self.assertIn('already running at https://bilibi.localhost', self.command('start'))
+        self.assertEqual(record.read_bytes(), before)
         logs = client.ok('logs')
         self.assertIn('FIXTURE_LAUNCHER_READY', logs['job']['log'])
         self.assertNotIn('hunter2', json.dumps(logs))

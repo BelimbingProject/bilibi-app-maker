@@ -38,7 +38,7 @@ Every copy opens at `https://bilibi.localhost` unless `BILIBI_DEV_HOST` says oth
 
 ## Credentials
 
-- Never ask the person to type or paste a password, token, key or database address into the chat. Private sources use the Git sign-in the computer already has. A test database is named by `BILIBI_CHECK_DATABASE_URL` in their own shell or MCP registration.
+- Never ask the person to type or paste a password, token, key or database address into the chat. Private sources use the Git sign-in the computer already has. The local server provides a temporary test database. An external test database is named by `BILIBI_CHECK_DATABASE_URL` in their own shell or MCP registration.
 - A source address never contains a user name or a token.
 - Results have credentials removed. Do not try to read `.env`, key files or tokens another way.
 

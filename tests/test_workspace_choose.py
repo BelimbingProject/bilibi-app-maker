@@ -94,20 +94,18 @@ class ListTest(unittest.TestCase):
         self.assertIn('2. Finance (finance)', output.getvalue())
         self.assertIn('No terminal, so nothing was added. Add one with ./bilibi add <id>', output.getvalue())
 
-    def test_nothing_added_until_confirmed(self):
-        for answer in ('n', 'quit'):
-            add = mock.Mock()
-            with contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(choose.guided(CATALOGUE, set(), add, keys('2', 'enter', answer), io.StringIO()), [])
-            add.assert_not_called()
-            self.assertIn('Cancelled; nothing was added.', output.getvalue())
+    def test_quit_discards_ticks(self):
+        add = mock.Mock()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(choose.guided(CATALOGUE, set(), add, keys('2', 'quit'), io.StringIO()))
+        add.assert_not_called()
 
     def test_first_refusal_stops_and_keeps_earlier_adds(self):
         def add(component):
             if component == 'bank_feeds':
                 raise ValueError('bank_feeds: refused')
         with contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaisesRegex(ValueError, 'refused'):
-            choose.guided(CATALOGUE, set(), add, keys('2', '3', 'enter', 'y'), io.StringIO())
+            choose.guided(CATALOGUE, set(), add, keys('2', '3', 'enter'), io.StringIO())
         self.assertIn('Added before the problem below: finance. They stay in place.', errors.getvalue())
 
 
@@ -139,14 +137,12 @@ class TerminalTest(unittest.TestCase):
                     except OSError:
                         break
         try:
-            read_until('Enter goes on')
+            read_until('Enter adds')
             os.write(terminal, b'\x1b[B')
             read_until('>')
             os.write(terminal, b' ')
             read_until('[x]')
             os.write(terminal, b'\r')
-            read_until('Press y to add')
-            os.write(terminal, b'y')
             read_until("ADDED ['finance']")
         finally:
             os.close(terminal)
@@ -195,7 +191,8 @@ class ChooseCommandTest(unittest.TestCase):
         original_run = workspace.recipe.run
         self.started = []
         for target, attribute, value in (
-            (workspace, 'ROOT', self.app), (workspace, 'PLATFORM', self.platform),
+            (workspace, 'ROOT', self.app),
+            (workspace.app_state, 'record_run', mock.Mock()), (workspace, 'PLATFORM', self.platform),
             (workspace.recipe, 'PLATFORM', self.platform),
             (workspace.recipe, 'recipe', lambda: original_recipe(self.app)),
             (workspace, 'run', lambda *args, cwd=None, capture=False: original_run(*args, cwd=cwd or self.app, capture=capture)),
@@ -226,7 +223,7 @@ class ChooseCommandTest(unittest.TestCase):
         return output.getvalue()
 
     def test_choose_adds_finance_from_the_list_and_starts(self):
-        output = self.bilibi('choose', 'down', 'space', 'enter', 'y')
+        output = self.bilibi('choose', 'down', 'space', 'enter')
         self.assertIn('2. Finance (finance)', output)
         self.assertEqual(self.git(self.folder, 'rev-parse', 'HEAD'), self.finance)
         self.assertEqual(self.started, ['setup', 'launcher'])
@@ -251,7 +248,7 @@ class ChooseCommandTest(unittest.TestCase):
         (self.app / 'composition/catalogue.toml').write_text(
             f'platform = "{head}"\n[domains]\nfinance = "{self.finance}"\n')
         self.git(self.remote, 'commit', '--allow-empty', '-m', 'Needs a newer Platform')
-        self.bilibi('start', '2', 'enter', 'y')
+        self.bilibi('start', '2', 'enter')
         self.assertEqual(self.git(self.folder, 'rev-parse', 'HEAD'), self.finance)
         shutil.rmtree(self.folder)
         workspace.add('finance')
@@ -261,8 +258,16 @@ class ChooseCommandTest(unittest.TestCase):
         workspace.add('finance')
         self.assertEqual(self.git(self.folder, 'rev-parse', 'HEAD'), self.git(self.remote, 'rev-parse', 'HEAD'))
 
+    def test_cancel_skips_build_and_offers_choices_next_time(self):
+        self.bilibi('start', '2', 'quit')
+        self.assertFalse((self.app / '.local/guided-start').exists())
+        self.assertEqual(self.started, [])
+        self.assertIn('Choose the business features', self.bilibi('start', 'enter'))
+        self.assertEqual(self.started, ['setup', 'launcher'])
+        self.assertTrue((self.app / '.local/guided-start').exists())
+
     def test_first_start_offers_the_list_once(self):
-        output = self.bilibi('start', '2', 'enter', 'y')
+        output = self.bilibi('start', '2', 'enter')
         self.assertIn('Choose the business features to add.', output)
         self.assertTrue(self.folder.is_dir())
         self.assertEqual(self.started, ['setup', 'launcher'])
@@ -286,6 +291,14 @@ class ChooseCommandTest(unittest.TestCase):
         with mock.patch.object(choose, 'guided') as guided:
             self.bilibi('start', terminal=True)
         guided.assert_not_called()
+
+    def test_add_while_running_points_to_the_automatic_rebuild(self):
+        with mock.patch.object(sys, 'argv', ['./bilibi', 'add', 'finance']), \
+                mock.patch.object(workspace.app_state, 'launcher_app_running', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            workspace.main()
+        self.assertIn('rebuilds automatically', output.getvalue())
+        self.assertNotIn('Run ./bilibi start.', output.getvalue())
 
     def test_add_keeps_working(self):
         with mock.patch.object(sys, 'argv', ['./bilibi', 'add', 'finance']), contextlib.redirect_stdout(io.StringIO()):

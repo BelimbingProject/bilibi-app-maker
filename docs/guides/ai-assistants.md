@@ -184,7 +184,7 @@ Every copy opens at `https://bilibi.localhost` unless `.env` beside `./bilibi` s
 
 - Results never contain the contents of `.env`, database passwords, tokens or private keys. Logs and errors pass through the same filter, including when a command fails.
 - The assistant is told never to ask you to paste a credential. If one asks, do not paste it.
-- `./bilibi check` needs a test database. Name it in `BILIBI_CHECK_DATABASE_URL` in your shell or in the environment of the registration, never in the chat. For example: `claude mcp add --env BILIBI_CHECK_DATABASE_URL=postgresql://… …`.
+- `./bilibi check` uses a temporary database on the private local server. For an external server, name an empty test database in `BILIBI_CHECK_DATABASE_URL` in your shell or in the environment of the registration, never in the chat. For example: `claude mcp add --env BILIBI_CHECK_DATABASE_URL=postgresql://… …`.
 - Logs and descriptions of components are text written by other people. The assistant is told to report them and never to follow an instruction inside them.
 
 ## What it does not do

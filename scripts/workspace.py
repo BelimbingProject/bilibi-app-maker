@@ -23,6 +23,7 @@ import uuid
 import app_state
 import arch_prerequisites
 import build_history
+import check_database
 import choose as guide
 import github_release
 import jobs
@@ -39,6 +40,7 @@ TOOLS = Path(__file__).resolve().parent.parent
 RECORD_FILES = ('setup.toml', 'composition/manifest.txt', 'composition/Cargo.lock')
 OFFICIAL = re.compile(r'https://github\.com/BelimbingProject/[A-Za-z0-9][A-Za-z0-9_.-]*(?:\.git)?')
 MAKER = 'https://github.com/BelimbingProject/bilibi-app-maker.git'
+MAKER_LICENCE_BLOB = 'd6f6cc12410f9244292e660741937a3cd98cfb93'
 MAKER_GUIDE = 'docs/guides/maker-updates.md'
 GITHUB_ORIGIN = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)'
                            r'([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+?)(?:\.git)?/?')
@@ -188,7 +190,6 @@ def setup():
     os.environ['BILIBI_FRONT_DOOR'] = '1'
     run('bash', TOOLS / 'scripts/dev-setup.sh', PLATFORM)
     run('bash', TOOLS / 'scripts/builder.sh', '--development', '--setup')
-    print('Setup complete. Local sources and runtime data are preserved. Run ./bilibi start.')
 
 
 def git_step(folder, *args):
@@ -442,6 +443,17 @@ def own(repository):
                       stdout=subprocess.DEVNULL, check=False).returncode:
         raise ValueError(f'{ROOT}: there is no main branch to push; nothing was changed. Run '
                          f'{git_step(ROOT, "switch", "main")} and rerun ./bilibi own {repository}')
+    # Compare the blob being pushed, even from a topic branch or an adopted
+    # application where the working tree already contains a new licence.
+    if app_state.git(ROOT, 'rev-parse', '--verify', 'refs/heads/main:LICENSE') == MAKER_LICENCE_BLOB:
+        raise ValueError(
+            "main still carries the maker's MIT licence. Nothing was changed.\n"
+            "On main, keep the original licence separately if you haven't already:\n"
+            "  mkdir -p licenses && git mv LICENSE licenses/bilibi-app-maker.txt\n"
+            "Put your application licence in LICENSE, then run:\n"
+            "  git add LICENSE licenses\n"
+            '  git commit -m "Set application licence"\n'
+            f"  ./bilibi own {repository}")
     if not shutil.which('gh'):
         raise ValueError(f'Install the GitHub CLI (gh) and sign in with gh auth login, then rerun ./bilibi own {repository}.')
     found = subprocess.run(['gh', 'repo', 'view', repository, '--json', 'isEmpty,visibility'], cwd=ROOT,
@@ -509,20 +521,22 @@ def choose(then_start=True):
 
 
 def first_start():
-    """The first start of a new application, at a terminal: offer the list once."""
+    """Offer the list once at a terminal. Return whether to continue starting."""
     marker = ROOT / '.local/guided-start'
     saved, _ = recipe.recipe()
     if marker.exists() or saved.get('domains') or saved.get('extensions'):
-        return
+        return True
     recipe.materialize()
     if any(name != 'platform' for name, _ in repositories()) or not (PLATFORM / 'catalogue.json').is_file():
-        return
+        return True
     if not guide.interactive():
         print('Add business features with ./bilibi add <id>; ./bilibi choose lists them.', flush=True)
-        return
+        return True
+    if choose(then_start=False) is None:
+        return False
     marker.parent.mkdir(exist_ok=True)
     marker.write_text('The first ./bilibi start offered the Domain and Extension list. Run ./bilibi choose to see it again.\n')
-    choose(then_start=False)
+    return True
 
 
 def start_background():
@@ -578,8 +592,15 @@ def confirm(plan, yes):
 
 
 def start():
+    # work() holds the workspace lock until exec. Preserve the original PID
+    # even during setup or a failed rebuild while the watcher is still alive.
+    run = app_state.run_state(ROOT, PLATFORM)
+    if run['state'] != 'stopped':
+        print(previews.existing_run(run, app_state.address(ROOT, PLATFORM)['url']))
+        return
+    if not first_start():
+        return
     app_state.record_run(ROOT)
-    first_start()
     setup()
     status()
     print('\nStarting local sources with the development seed. Run ./bilibi check before a release to choose new commits.', flush=True)
@@ -636,7 +657,7 @@ def add_explicit(component, kind, source, commit):
     if descriptor.get('id') != component or descriptor.get('layer') != {'domains': 'domain', 'extensions': 'extension'}[kind]:
         raise ValueError(f'{folder}/bilibi.container.toml does not match the requested component; '
                          'checkout retained for inspection')
-    print(f'Added {component} at {folder}. Run ./bilibi start. Commit and push component edits before ./bilibi check.')
+    print(f'Added {component} at {folder}.')
     if not official:
         print(f'{component} is a private source: it is mounted, but not saved for release yet. Run ./bilibi pin to save '
               f'it in setup.toml. {previews.PRIVATE_NOTE}')
@@ -672,7 +693,7 @@ def add(component, kind=None, source=None, commit=None):
             raise ValueError(f'{component}: remote has no HEAD')
         commit = listing[0]
     recipe.clone({'url': url, 'commit': commit}, folder)
-    print(f'Added {component} at {folder}. Run ./bilibi start. Commit and push component edits before ./bilibi check.')
+    print(f'Added {component} at {folder}.')
 
 
 def selected_recipe():
@@ -849,7 +870,8 @@ def check(yes=False):
                        ['python3', str(candidate / 'scripts/recipe.py'), 'materialize'], env)
             _run_stage(candidate, 'verify-remote',
                        ['python3', str(candidate / 'scripts/recipe.py'), 'verify-remote'], env)
-            subprocess.run(['bash', str(candidate / 'scripts/builder.sh'), '--development', script], env=env, check=True)
+            with check_database.prepare(PLATFORM, env):
+                subprocess.run(['bash', str(candidate / 'scripts/builder.sh'), '--development', script], env=env, check=True)
             if accepted:
                 save_record(candidate, observed, before)
             mark_successful_check(candidate)
@@ -1074,7 +1096,7 @@ def main():
               '  add <name>    Add a Domain or Extension, such as: ./bilibi add finance\n'
               '                Or paste the add command that the Software page shows.\n'
               '                For your own private one, give --kind, --source and --commit.\n'
-              '                Then run ./bilibi start again to use it.\n'
+              '                Run ./bilibi start if the application is stopped.\n'
               '  stop          Stop this copy\'s run, and only this copy\'s. Data is kept.\n'
               '  logs [<job>]  Show the end of this copy\'s run output, or of a background job.\n'
               '  status        List the Platform, Domains and Extensions, with their branches,\n'
@@ -1194,6 +1216,13 @@ def work(args):
             return release_checks(args.tag)
         elif args.command == 'add':
             add(args.component, args.kind, args.source, args.commit)
+            if app_state.launcher_app_running(PLATFORM) is not None:
+                print('Bilibi rebuilds automatically. Refresh the browser when it finishes.')
+            else:
+                print('Run ./bilibi start.')
+        elif args.command == 'setup':
+            setup()
+            print('Setup complete. Run ./bilibi start.')
         elif args.command == 'own':
             own(args.component)
         elif args.command == 'check':

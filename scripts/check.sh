@@ -16,7 +16,7 @@ record_build_outcome() {
 trap record_build_outcome EXIT
 stage() { python3 "$history" "$app_root" stage "$@"; }
 # The development database is never an implicit check target.
-: "${BILIBI_CHECK_DATABASE_URL:?Set BILIBI_CHECK_DATABASE_URL to a separate empty disposable PostgreSQL 18 database}"
+: "${BILIBI_CHECK_DATABASE_URL:?Run ./bilibi start first or set BILIBI_CHECK_DATABASE_URL to an empty PostgreSQL 18 database (docs/guides/releasing.md)}"
 python3 - <<'CHECK_DATABASE'
 import os
 import subprocess
@@ -38,11 +38,11 @@ def connected_identity(value):
     return result.stdout.strip() if result.returncode == 0 else None
 
 check_url = os.environ['BILIBI_CHECK_DATABASE_URL']
-dev_url = os.environ.get('DATABASE_URL') or 'postgres://bilibi@127.0.0.1:5438/bilibi'
-check, dev = connected_identity(check_url), connected_identity(dev_url)
+dev_url = os.environ.get('DATABASE_URL')
+check, dev = connected_identity(check_url), connected_identity(dev_url) if dev_url else None
 if not check:
-    raise SystemExit('Cannot connect to the check database; provide a separate empty disposable PostgreSQL 18 database.')
-if identity(check_url) == identity(dev_url) or (dev and check == dev):
+    raise SystemExit('Cannot connect to the check database. Check the port and create an empty database with createdb (docs/guides/releasing.md).')
+if dev_url and (identity(check_url) == identity(dev_url) or (dev and check == dev)):
     raise SystemExit('Check database is the development database. Choose a separate empty disposable database.')
 CHECK_DATABASE
 export DATABASE_URL=$BILIBI_CHECK_DATABASE_URL
@@ -50,7 +50,7 @@ export DATABASE_URL=$BILIBI_CHECK_DATABASE_URL
     echo 'Check requires a disposable PostgreSQL 18 database.' >&2; exit 1;
 }
 [[ $(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND c.relkind IN ('r','p','v','m','f')") == 0 ]] || {
-    echo 'Check requires an empty disposable database; this database already contains tables or views.' >&2; exit 1;
+    echo 'This database already contains tables or views. Use a new empty database for each check (docs/guides/releasing.md).' >&2; exit 1;
 }
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-${BILIBI_BUILD_DIR:-$app_root/build}/target}
 target=x86_64-unknown-linux-gnu

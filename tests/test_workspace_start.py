@@ -14,6 +14,19 @@ import test_native_builder
 
 
 class StartTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(workspace.app_state, 'record_run'))
+        self.enterContext(mock.patch.object(workspace.app_state, 'run_state', return_value={'state': 'stopped'}))
+        self.enterContext(mock.patch.object(workspace, 'first_start'))
+
+    def test_start_leaves_preparing_and_failed_launchers_in_control(self):
+        for state in ('starting', 'failed'):
+            workspace.app_state.run_state.return_value = {'state': state, 'pid': 123}
+            with mock.patch.object(workspace, 'setup') as setup:
+                workspace.start()
+            setup.assert_not_called()
+            workspace.app_state.record_run.assert_not_called()
+
     def handoff(self, environment):
         platform = mock.MagicMock()
         (platform / '.local/composition' / 'manifest.txt').exists.return_value = False

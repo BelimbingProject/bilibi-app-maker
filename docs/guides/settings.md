@@ -6,7 +6,7 @@ For example, you might run `my-bilibi` on your laptop and install the same relea
 
 | Place | What belongs there | Where you change it |
 | --- | --- | --- |
-| Your machine | The local address, backend port and whether a browser opens | `.env` beside `./bilibi` |
+| Your machine | The first company name, local address, backend port and whether a browser opens | `.env` beside `./bilibi` |
 | Each server instance | Its address, database, password, keys and initial role | The instance’s `env` file, written by `install-server.sh` |
 | Inside the app | Business settings, such as an Extension’s connection or schedules | That instance’s settings pages |
 
@@ -38,17 +38,18 @@ If another checkout owns your chosen address, the launcher stops. Its error name
 BILIBI_DEV_HOST=<suggested-free-name>.localhost
 ```
 
-Copy the suggested line into your application’s `.env`, then run `./bilibi start` again. If HTTPS itself is unavailable, the launcher can still print a loopback HTTP address to open.
+Copy the suggested line into your application’s `.env`, then run `./bilibi start` again.
 
 The launcher reads only these lines from `.env`:
 
 | Line | What it changes | Default |
 | --- | --- | --- |
+| `BILIBI_DEV_COMPANY=Acme` | Company and tenant name, used only when creating the first local account | Application folder name |
 | `BILIBI_DEV_HOST=my-sbg.localhost` | This copy’s HTTPS address; use a name under `.localhost` | `bilibi.localhost` |
 | `BILIBI_DEV_PORT=4300` | The port Bilibi listens on behind Caddy, the local HTTPS server | The first free port from 4300 |
 | `BILIBI_OPEN_BROWSER=0` | Whether the launcher opens the sign-in page: `1` opens it, `0` leaves it closed | `1` |
 
-You can leave all three commented out to use the defaults. If you select a backend port, choose a free one and set `BILIBI_DEV_HOST` as well. Selecting a port does not take over another checkout’s HTTPS address.
+You can leave all settings commented out to use the defaults. If you select a backend port, choose a free one and set `BILIBI_DEV_HOST` as well. Selecting a port does not take over another checkout’s HTTPS address.
 
 A variable set in your shell wins over `.env`. Unknown lines are ignored with a message; invalid values stop the launcher. This file controls local startup. For the accepted values, HTTPS behavior and other shell settings, see the Platform’s [Local launcher reference](https://github.com/BelimbingProject/bilibi/blob/main/README.md#local-launcher). Its [application workspace reference](https://github.com/BelimbingProject/bilibi/blob/main/docs/application-workspaces.md) explains source and data locations.
 

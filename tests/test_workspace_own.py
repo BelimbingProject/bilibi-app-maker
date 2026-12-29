@@ -125,6 +125,17 @@ class OwnTest(unittest.TestCase):
         self.assertIn('already exists (private, empty)', output)
         self.assertFalse(any(call.startswith('repo create') for call in self.calls()))
 
+    def test_maker_licence_on_main_stops_before_contacting_github(self):
+        shutil.copy2(ROOT / 'LICENSE', self.app / 'LICENSE')
+        self.git(self.app, 'add', 'LICENSE')
+        self.git(self.app, 'commit', '-m', 'Original maker licence')
+        self.git(self.app, 'switch', '-c', 'topic')
+        (self.app / 'LICENSE').write_text('Copyright Acme')
+        self.git(self.app, 'commit', '-am', 'Only on a branch')
+        self.refused("maker's MIT licence", 'git mv LICENSE licenses/bilibi-app-maker.txt',
+                     'git commit -m "Set application licence"', './bilibi own acme/shop')
+        self.assertEqual(self.calls(), [])
+
     def test_a_repository_with_commits_is_refused(self):
         self.git(self.root, 'init', '--bare', '-b', 'main', str(self.root / 'shop.git'))
         other = self.root / 'other'
