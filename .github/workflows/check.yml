@@ -158,3 +158,32 @@ jobs:
           name: build-times
           path: build/evidence/*
           if-no-files-found: warn
+
+  catalogue:
+    if: github.repository == 'BelimbingProject/bilibi-app-maker'
+    runs-on: ${{ vars.BILIBI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.6.0'
+      - name: Check the starter Platform with every offered Domain and Extension
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'scripts')
+          import workspace as ws
+          ws.recipe.materialize()
+          catalogue = ws.catalogue()
+          for layer in ('domains', 'extensions'):
+              for component in catalogue.get(layer, {}):
+                  if not ws.catalogue_commit(layer, component):
+                      sys.exit(f'Update composition/catalogue.toml for {component} with the Platform pin.')
+                  ws.add(component)
+          PY
+          cd sources/platform
+          python3 scripts/discover-modules.py
+          cargo check -p bilibi-web

@@ -245,6 +245,22 @@ class ChooseCommandTest(unittest.TestCase):
         self.assertEqual(before, self.git(self.platform, 'status', '--porcelain', '--ignored'))
         self.assertEqual(self.started, [])
 
+    def test_first_start_and_later_add_use_the_same_revision_after_finance_moves(self):
+        head = self.git(self.platform, 'rev-parse', 'HEAD')
+        (self.app / 'composition').mkdir()
+        (self.app / 'composition/catalogue.toml').write_text(
+            f'platform = "{head}"\n[domains]\nfinance = "{self.finance}"\n')
+        self.git(self.remote, 'commit', '--allow-empty', '-m', 'Needs a newer Platform')
+        self.bilibi('start', '2', 'enter', 'y')
+        self.assertEqual(self.git(self.folder, 'rev-parse', 'HEAD'), self.finance)
+        shutil.rmtree(self.folder)
+        workspace.add('finance')
+        self.assertEqual(self.git(self.folder, 'rev-parse', 'HEAD'), self.finance)
+        shutil.rmtree(self.folder)
+        (self.app / 'composition/catalogue.toml').write_text(f'platform = "{self.finance}"\n')
+        workspace.add('finance')
+        self.assertEqual(self.git(self.folder, 'rev-parse', 'HEAD'), self.git(self.remote, 'rev-parse', 'HEAD'))
+
     def test_first_start_offers_the_list_once(self):
         output = self.bilibi('start', '2', 'enter', 'y')
         self.assertIn('Choose the business features to add.', output)

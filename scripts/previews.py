@@ -144,7 +144,9 @@ def add(ws, state, arguments):
     folder = ws.PLATFORM / 'apps' / layer / component
     if folder.exists():
         return {'nothing': f'{component} is already added at {folder}.'}
-    plan['actions'].append(f'Clone {facts["repository"]} at its default branch into {folder}.')
+    commit = ws.catalogue_commit(layer, component)
+    revision = f'commit {commit}' if commit else 'its default branch'
+    plan['actions'].append(f'Clone {facts["repository"]} at {revision} into {folder}.')
     return plan
 
 

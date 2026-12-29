@@ -32,7 +32,7 @@ Your copy opens at `https://bilibi.localhost`. If you run more than one Bilibi o
 
 Leave `./bilibi start` running; it rebuilds when the code changes. Refresh the browser to see the change. Run `./bilibi update` any time, including in another terminal while start is running, to bring your application and sources to their saved commits. After the one-time adoption below, it first moves `maker.lock` to the newest maker and lists the maker commits, so you can publish that change in a pull request.
 
-Setup records the official maker in `maker.toml` and `maker.lock`, then prepares sources and prerequisites such as Rust, PostgreSQL and Node. It does not build, start services or migrate a database. Repeated setup uses the same lock; `./bilibi update` deliberately takes newer maker and application versions. The first start builds Bilibi, so it takes a while. On the first start, Bilibi opens in your browser at the sign-in page. Later starts print its address. Sign in as `ai@agent.my` / `bilibi-dev`. You now have the Platform on its own: sign-in, companies, people, users, permissions and audit.
+Setup records the official maker in `maker.toml` and `maker.lock`, then prepares sources and prerequisites such as Rust, PostgreSQL and Node. It does not build, start services or migrate a database. Repeated setup uses the same lock; `./bilibi update` deliberately takes newer maker and application versions. The first start builds Bilibi, so it takes a while. On the first start, Bilibi opens in your browser at the sign-in page. Later starts print its address. Sign in as `ai@agent.my` / `bilibi-dev`. If you skip the business features, you start with the Platform alone.
 
 2. Add the business features you want. A Domain is one business area, such as Finance; an Extension adapts or connects one. The first `./bilibi start` lists them, with a line about each, before it builds anything. Move with the arrow keys and tick with space, or type an item's number, then press Enter and `y` to add them. To see the list again later:
 
@@ -46,6 +46,8 @@ If you already know the name, add it directly and start again:
 ./bilibi add finance
 ./bilibi start
 ```
+
+The first start, `./bilibi choose` and `./bilibi add finance` use the Domain revisions in `composition/catalogue.toml` for the supplied Platform. If you move to another Platform commit, new additions follow their default branches. A command with an explicit commit always uses that commit.
 
 The **Software** page in Bilibi lists the same Domains and Extensions, and shows the exact `add` command for each one.
 
