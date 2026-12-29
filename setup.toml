@@ -3,4 +3,4 @@ targets = ["x86_64-unknown-linux-gnu"]
 
 [platform]
 url = "https://github.com/BelimbingProject/bilibi.git"
-commit = "2ba99351221c2a0a3a8b2e921b96dd4ff3f951e3"
+commit = "458c7c0136ba9613bb699c0a3639a1addd0d3b44"

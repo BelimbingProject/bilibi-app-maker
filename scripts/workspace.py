@@ -485,6 +485,19 @@ def catalogue():
     return json.loads((PLATFORM / 'catalogue.json').read_text())
 
 
+def catalogue_commit(layer, component):
+    """Use the application's choices only with the Platform they were checked against."""
+    path = ROOT / 'composition/catalogue.toml'
+    if path.is_file():
+        pins = recipe.read(path)
+        if pins['platform'] == run('git', 'rev-parse', 'HEAD', cwd=PLATFORM, capture=True).strip():
+            commit = pins.get(layer, {}).get(component, '')
+            if not re.fullmatch('[0-9a-f]{40}', commit):
+                raise ValueError(f'Restore the full commit for {component} in {path}.')
+            return commit
+    return None
+
+
 def choose(then_start=True):
     """List the catalogue, add what the person confirms, then start with it."""
     recipe.materialize()
@@ -651,11 +664,14 @@ def add(component, kind=None, source=None, commit=None):
     folder = PLATFORM / 'apps' / layer / component
     if folder.exists() or folder.is_symlink():
         raise ValueError(f'{folder}: already exists; local work left unchanged. Run ./bilibi status.')
-    # Select the remote's default branch; build can later record this commit.
-    listing = run('git', 'ls-remote', url, 'HEAD', capture=True).split()
-    if not listing:
-        raise ValueError(f'{component}: remote has no HEAD')
-    recipe.clone({'url': url, 'commit': listing[0]}, folder)
+    commit = catalogue_commit(layer, component)
+    if not commit:
+        # Applications with their own Platform revision follow the default branch.
+        listing = run('git', 'ls-remote', url, 'HEAD', capture=True).split()
+        if not listing:
+            raise ValueError(f'{component}: remote has no HEAD')
+        commit = listing[0]
+    recipe.clone({'url': url, 'commit': commit}, folder)
     print(f'Added {component} at {folder}. Run ./bilibi start. Commit and push component edits before ./bilibi check.')
 
 
