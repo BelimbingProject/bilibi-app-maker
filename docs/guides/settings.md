@@ -21,10 +21,10 @@ cp .env.example .env
 Open `.env` and remove the `#` before the address line. For example:
 
 ```dotenv
-BILIBI_DEV_HOST=my-sbg.localhost
+BILIBI_DEV_HOST=my-acme.localhost
 ```
 
-Restart `./bilibi start` after saving. Your local address is now `https://my-sbg.localhost`, when local HTTPS is available.
+Restart `./bilibi start` after saving. Your local address is now `https://my-acme.localhost`, when local HTTPS is available.
 
 **Keep `.env.example` in Git; keep your own `.env` out of Git.** The example lists the supported settings without secrets. Your `.env` belongs next to `./bilibi`, even when the Platform sources are stored elsewhere.
 
@@ -45,7 +45,7 @@ The launcher reads only these lines from `.env`:
 | Line | What it changes | Default |
 | --- | --- | --- |
 | `BILIBI_DEV_COMPANY=Acme` | Company and tenant name, used only when creating the first local account | Application folder name |
-| `BILIBI_DEV_HOST=my-sbg.localhost` | This copy’s HTTPS address; use a name under `.localhost` | `bilibi.localhost` |
+| `BILIBI_DEV_HOST=my-acme.localhost` | This copy’s HTTPS address; use a name under `.localhost` | `bilibi.localhost` |
 | `BILIBI_DEV_PORT=4300` | The port Bilibi listens on behind Caddy, the local HTTPS server | The first free port from 4300 |
 | `BILIBI_OPEN_BROWSER=0` | Whether the launcher opens the sign-in page: `1` opens it, `0` leaves it closed | `1` |
 
