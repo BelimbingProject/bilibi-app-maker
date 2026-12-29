@@ -28,7 +28,7 @@ If you started in `bilibi` instead, `./bilibi new <name>` there turns what you b
 
 ## What the maker will do
 
-Today the maker gives you a running Bilibi, a list to choose its business features from (`./bilibi choose`, also offered on the first start), and the commands to build, check and release it. Making the clone yours takes one command, `./bilibi own <owner/name>` (see [Start here](../../README.md#start-here)), and connecting private Domains and Extensions takes another, `./bilibi connect-private-sources` (see [Private sources](private-sources.md)). The maker will take over the remaining manual steps, one command each:
+Today the maker gives you a running Bilibi, a list to choose its business features from (`./bilibi choose`, also offered on the first start), and the commands to build, check and release it. After you commit your application licence on `main`, create your repository with `./bilibi own <owner/name>` (see [Start here](../../README.md#start-here)), and connecting private Domains and Extensions takes another, `./bilibi connect-private-sources` (see [Private sources](private-sources.md)). The maker will take over the remaining manual steps, one command each:
 
 | Step | Today | Planned |
 | --- | --- | --- |

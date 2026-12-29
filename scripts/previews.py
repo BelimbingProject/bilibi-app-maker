@@ -17,6 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 import app_state
+import check_database
 
 COMPONENT = re.compile(r'[a-z][a-z0-9]*(?:_[a-z0-9]+)*')
 # Each operation with what the operator may give it.
@@ -60,10 +61,17 @@ def uncommitted(state, platform=False):
             if part['mounted'] and part['uncommitted_files'] and (platform or part['kind'] != 'platform')]
 
 
+def existing_run(run, url):
+    if run['state'] == 'failed':
+        return f'The build failed at {url}. Check the launcher output or run ./bilibi logs.'
+    stop = 'Run ./bilibi stop to stop it.' if run.get('pid') else 'Press Ctrl-C in the terminal that runs it to stop it.'
+    return f'This copy is already {run["state"]} at {url}. {stop}'
+
+
 def start(ws, state, _arguments):
     run, url = state['run'], state['address']['url']
     if run['state'] != 'stopped':
-        return {'nothing': f'This copy is already {run["state"]} at {url}; a second start would be refused.'}
+        return {'nothing': existing_run(run, url)}
     actions = []
     if state['missing']:
         actions.append(f'Fetch the missing sources at their saved commits: {", ".join(state["missing"])}.')
@@ -102,8 +110,8 @@ def add(ws, state, arguments):
     explicit = [arguments.get(key) for key in ('kind', 'source', 'commit')]
     command = ['add', component]
     plan = {'command': command, 'actions': [], 'effects': [
-        'It is mounted only. It is not wired into the build and not saved for release until the next steps.',
-        'Next: start (wires and runs it), then pin to save it, then check before a release.',
+        'A running copy rebuilds automatically. Otherwise run ./bilibi start.',
+        'Run ./bilibi pin to save it, then ./bilibi check before a release.',
         'No existing source, branch or edit is changed.']}
     if not COMPONENT.fullmatch(component) or component in ('base', 'core', 'web', 'src'):
         return {**plan, 'blocked': 'Give a component ID such as finance or supply_chain.'}
@@ -206,17 +214,19 @@ def pin(ws, state, _arguments):
 def check(ws, state, _arguments):
     changes = moves(state)
     actions = [f'Build with and, only if every check passes, save {line}.' for line in changes]
-    actions += ['Build the candidate in a separate checkout and test it against the empty database named by '
-                'BILIBI_CHECK_DATABASE_URL. This takes a while.',
+    supplied = os.environ.get('BILIBI_CHECK_DATABASE_URL')
+    temporary = not supplied and not os.environ.get('DATABASE_URL') and check_database.private_port(ws.PLATFORM)
+    actions += ['Build the candidate in a separate checkout and test it in a fresh local database.' if temporary else
+                'Build the candidate in a separate checkout and test it against the empty database named by BILIBI_CHECK_DATABASE_URL.',
                 'Record the successful check, which ./bilibi release requires.']
     plan = {'command': ['check', '--yes'] if changes else ['check'], 'actions': actions, 'effects': [
         'A failed build or check leaves the saved versions as they were.',
-        'It leaves migrations and seed data in that test database; it never uses the development database.']}
-    if not os.environ.get('BILIBI_CHECK_DATABASE_URL'):
-        plan['blocked'] = ('BILIBI_CHECK_DATABASE_URL is not set where this command runs. Point it at a separate empty '
-                           'PostgreSQL 18 database in your shell, or in the environment of the MCP registration '
-                           '(docs/guides/releasing.md). Never type a database address or password into a chat.')
-    elif uncommitted(state):
+        'Remove the temporary check database when the check finishes.' if temporary else
+        'It leaves migrations and seed data in the supplied test database.']}
+    if not supplied and not temporary:
+        plan['blocked'] = ('Run ./bilibi start to start the private database, or set BILIBI_CHECK_DATABASE_URL '
+                           'to an empty PostgreSQL 18 database (docs/guides/releasing.md).')
+    if uncommitted(state):
         plan['blocked'] = (f'{", ".join(uncommitted(state))}: uncommitted files. Commit and push that work first.')
     return plan
 

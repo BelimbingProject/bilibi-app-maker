@@ -13,7 +13,7 @@ Clone your application's repository, prepare it, then start it:
 
 Setup works with or without an AI agent. On its first run in a legacy copied-tooling application it verifies the copied scripts, creates `maker.toml` and `maker.lock`, then prepares prerequisites. An application that already has a lock, including a fresh clone, uses that exact maker commit. Setup obtains missing sources, installs commit safeguards and prepares missing prerequisites. It does not build, start services or migrate a database.
 
-Start also prepares anything missing before running the existing development launcher. Bilibi opens in your browser at the sign-in page when it is ready; sign in as `ai@agent.my` / `bilibi-dev`. If no browser opens, open the address the launcher prints. Set `BILIBI_OPEN_BROWSER=0` to stop it opening. Local HTTPS may need manual trust; the launcher keeps its loopback HTTP fallback.
+Start also prepares anything missing before running the existing development launcher. Bilibi opens in your browser at the sign-in page when it is ready; use the account shown. A new copy starts with `admin@example.test` and password `bilibi-dev`. Existing copies keep their accounts, including `ai@agent.my` on earlier development copies. If no browser opens, open the address the launcher prints. Set `BILIBI_OPEN_BROWSER=0` to stop it opening. Local HTTPS may need manual trust. With no mail relay, look for password reset emails in `sources/platform/.local/mailbox`.
 
 Use Ubuntu, Debian, Arch Linux or Omarchy, including Ubuntu or Debian on WSL2. You need Git, Bash, Python 3.11 or newer, network access and installation privileges. Setup may ask for your sudo password. Ubuntu 22.04 and Debian 11 ship older Python; install Python 3.11 or newer as `python3`, or use Ubuntu 24.04 or Debian 12.
 
@@ -61,8 +61,8 @@ Run commands from the application's root folder. `./bilibi help` shows the same 
 | --- | --- | --- |
 | `./bilibi start` | Installs anything missing, fetches the sources, runs the application, and opens it in your browser | Every time you want to run your application |
 | `./bilibi own <owner>/<name>` | Creates your private GitHub repository (or uses an empty one), makes it `origin`, keeps the maker as `upstream`, sets the `gh` default and pushes `main` | Once, in a fresh clone; see "Start here" in [README.md](../../README.md#start-here) |
-| `./bilibi choose` | Lists the official Domains and Extensions that are not added yet, with a line about each. Tick the ones you want, confirm, and it adds them and starts the application. | When you want business features but don't know their names. The first `start` offers it too. |
-| `./bilibi add <name>` | Adds a Domain or Extension, such as `finance`. You can also paste the `add` command that the Software page shows, or add your own private one with `--kind`, `--source` and `--commit`. | When you want a new business feature. Run `start` again afterwards. |
+| `./bilibi choose` | Lists the official Domains and Extensions that are not added yet, with a line about each. Tick the ones you want and press Enter to add them and start the application. | When you want business features but don't know their names. The first `start` offers it too. |
+| `./bilibi add <name>` | Adds a Domain or Extension, such as `finance`. You can also paste the `add` command that the Software page shows, or add your own private one with `--kind`, `--source` and `--commit`. | When you want a new business feature. A running copy rebuilds automatically. |
 | `./bilibi start --background` | Runs the application as a background job instead of in your terminal. It installs nothing; when a tool is missing it asks you to run `./bilibi setup`. A second start reports the run that already exists. | When you want your terminal back, or an AI assistant starts the application |
 | `./bilibi stop` | Shows which process it will stop, asks, then stops this copy and no other. Data is kept. `--yes` skips the question. | When you want to stop a run from another terminal |
 | `./bilibi logs [<job>]` | Shows the end of the output from the background run, or from one background job, with credentials removed | When a start or a check did not do what you expected |
@@ -94,23 +94,23 @@ Domains:
   [ ]  2. Finance (finance) - A company's bookkeeping: the ledger, bills and ...
 ```
 
-Move with the up and down arrows (or `j` and `k`) and press space to tick an entry, or type its number. Press Enter when you are done, then `y` to add what you ticked. Nothing changes until you press `y`: `q`, Escape or any other answer leaves the application as it was. Each ticked entry is added exactly as `./bilibi add <id>` adds it, so the same checks and refusals apply, and start then carries on with them.
+Move with the up and down arrows (or `j` and `k`) and press space to tick an entry, or type its number. Enter adds the ticked entries. Press Enter with none ticked to skip. Press `q` or Escape to cancel without starting the build. The next start offers the list again. Each ticked entry is added exactly as `./bilibi add <id>` adds it, so the same checks and refusals apply, and start then carries on with them.
 
-The list comes from the Platform's `catalogue.json`, the same list the **Software** page shows. Entries already in `sources/platform/apps/` are left out. Start offers the list once, and only when nothing has been added or saved yet. Run `./bilibi choose` to see it again at any time; it adds what you confirm and then starts the application.
+The list comes from the Platform's `catalogue.json`, the same list the **Software** page shows. Entries already in `sources/platform/apps/` are left out. Start offers the list once, and only when nothing has been added or saved yet. Run `./bilibi choose` to see it again at any time; it adds what you tick and then starts the application.
 
 Without a terminal, such as in CI or when an AI agent runs the command, nothing asks a question. `./bilibi choose` prints the list and the `add` command to use, and adds nothing. Start prints a one-line hint and carries on.
 
 ## Add a Domain or Extension by name
 
-Copy the install command from **Administration › System › Software** and run it from your application root:
+Run the command from **Administration › System › Software** in your application folder. For the starter Platform, `./bilibi add finance` uses the commit in `composition/catalogue.toml`. To choose a different revision, specify its source and commit.
 
 ```sh
 ./bilibi add finance --kind domains --source https://github.com/BelimbingProject/bilibi-dom-finance --commit <recommended-commit>
 ```
 
-Give all three flags together. The commit must be a full lowercase 40-character ID. The source can also be your own private repository: give its HTTPS address without a user name or token, and `add` reads it with the Git sign-in your computer already has. A private part is mounted but not saved for release until you run `./bilibi pin` or `./bilibi check`; [Working with an AI assistant](ai-assistants.md#add-your-own-private-extension) walks through it. Finance mounts at `sources/platform/apps/domains/finance`; Extensions mount at `sources/platform/apps/extensions/<id>`. Without these flags, `add` uses the local Platform catalogue and the repository's default branch, as before.
+Give all three flags together. The commit must be a full lowercase 40-character ID. The source can also be your own private repository: give its HTTPS address without a user name or token, and `add` reads it with the Git sign-in your computer already has. A private part is mounted but not saved for release until you run `./bilibi pin` or `./bilibi check`; [Working with an AI assistant](ai-assistants.md#add-your-own-private-extension) walks through it. Finance mounts at `sources/platform/apps/domains/finance`; Extensions mount at `sources/platform/apps/extensions/<id>`. Without these flags on a different Platform revision, `add` uses the default branch.
 
-An existing checkout at the requested commit keeps its branch and edits. If it is at another commit, `add` refuses and prints the requested commit and fetch/checkout steps. Save your work before following those steps. A different origin, occupied path or mismatched component descriptor also causes a refusal. If a new clone lacks the requested commit, it stays available for inspection and the message explains how to retry. Run `./bilibi start` to try the component, then commit and push your component work before `./bilibi check` saves your choice.
+An existing checkout at the requested commit keeps its branch and edits. If it is at another commit, `add` refuses and prints the requested commit and fetch/checkout steps. Save your work before following those steps. A different origin, occupied path or mismatched component descriptor also causes a refusal. If a new clone lacks the requested commit, it stays available for inspection and the message explains how to retry. Start the application if it is stopped, then commit and push your component work before `./bilibi check` saves your choice.
 
 Repeated setup does not fetch existing clones, so an unavailable remote cannot discard or block work already present. It never resets, cleans, switches or removes an existing checkout. A saved-version mismatch prints the path and next action. Check stops for uncommitted edits, except for verified generated composition files. It builds saved commits in separate checkouts. GitHub uses only the committed build record.
 
