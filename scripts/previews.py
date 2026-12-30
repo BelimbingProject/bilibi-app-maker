@@ -17,12 +17,13 @@ import time
 from urllib.parse import urlsplit
 
 import app_state
+import check_database
 
 COMPONENT = re.compile(r'[a-z][a-z0-9]*(?:_[a-z0-9]+)*')
 # Each operation with what the operator may give it.
 OPERATIONS = {
     'start': (), 'stop': (), 'add': ('component', 'kind', 'source', 'commit'), 'update': (), 'pin': (),
-    'check': (), 'release': ('tag',), 'publish': ('tag',), 'upgrade': (),
+    'check': (), 'release': ('tag',), 'publish': ('tag',),
 }
 PRIVATE_NOTE = ('GitHub checks cannot read a private source until you run ./bilibi connect-private-sources once in a '
                 'terminal (docs/guides/private-sources.md).')
@@ -60,10 +61,17 @@ def uncommitted(state, platform=False):
             if part['mounted'] and part['uncommitted_files'] and (platform or part['kind'] != 'platform')]
 
 
+def existing_run(run, url):
+    if run['state'] == 'failed':
+        return f'The build failed at {url}. Check the launcher output or run ./bilibi logs.'
+    stop = 'Run ./bilibi stop to stop it.' if run.get('pid') else 'Press Ctrl-C in the terminal that runs it to stop it.'
+    return f'This copy is already {run["state"]} at {url}. {stop}'
+
+
 def start(ws, state, _arguments):
     run, url = state['run'], state['address']['url']
     if run['state'] != 'stopped':
-        return {'nothing': f'This copy is already {run["state"]} at {url}; a second start would be refused.'}
+        return {'nothing': existing_run(run, url)}
     actions = []
     if state['missing']:
         actions.append(f'Fetch the missing sources at their saved commits: {", ".join(state["missing"])}.')
@@ -102,8 +110,8 @@ def add(ws, state, arguments):
     explicit = [arguments.get(key) for key in ('kind', 'source', 'commit')]
     command = ['add', component]
     plan = {'command': command, 'actions': [], 'effects': [
-        'It is mounted only. It is not wired into the build and not saved for release until the next steps.',
-        'Next: start (wires and runs it), then pin to save it, then check before a release.',
+        'A running copy rebuilds automatically. Otherwise run ./bilibi start.',
+        'Run ./bilibi pin to save it, then ./bilibi check before a release.',
         'No existing source, branch or edit is changed.']}
     if not COMPONENT.fullmatch(component) or component in ('base', 'core', 'web', 'src'):
         return {**plan, 'blocked': 'Give a component ID such as finance or supply_chain.'}
@@ -144,24 +152,38 @@ def add(ws, state, arguments):
     folder = ws.PLATFORM / 'apps' / layer / component
     if folder.exists():
         return {'nothing': f'{component} is already added at {folder}.'}
-    plan['actions'].append(f'Clone {facts["repository"]} at its default branch into {folder}.')
+    commit = ws.catalogue_commit(layer, component)
+    revision = f'commit {commit}' if commit else 'its default branch'
+    plan['actions'].append(f'Clone {facts["repository"]} at {revision} into {folder}.')
     return plan
 
 
 def update(ws, state, _arguments):
+    adopted = state['application']['adopted_maker_tooling']
     actions = []
-    if state['application']['adopted_maker_tooling']:
-        actions.append('Move maker.lock to the newest official maker tooling and list its commits; you publish that '
-                       'change in a pull request.')
+    if adopted:
+        actions.append('List the maker commits between your maker.lock and the newest official maker, and install that maker\'s tooling.')
     actions += ['Fetch your application branch and fast-forward it to what your team published.']
     for part in state['components']:
         if part['mounted'] and part['saved'] and not part['matches_saved']:
             actions.append(f'{part["id"]}: check out the saved commit {part["saved_commit"][:7]} (now {part["commit"][:7]}).')
     actions += [f'Fetch missing sources: {", ".join(state["missing"])}.'] if state['missing'] else []
     actions.append('Restore the saved dependency lock and generated module list.')
-    effects = ['This restores your team\'s saved versions. It does not upgrade anything to a newer release.',
+    actions += ['Read the Platform\'s catalogue and choose the newest recommended release of the Platform together with '
+                'the matching release of every official Domain and Extension.',
+                'Print the database migrations and the upgrade notes for agents that move crosses to the job log.']
+    actions.append('Create a branch holding the new maker.lock and the new saved versions, push it to origin and open one '
+                   'pull request for you to review.' if adopted else
+                   'Create a branch, merge the maker\'s newer files and the new saved versions into it, push it to origin '
+                   'and open one pull request for you to review.')
+    effects = ['Your default branch changes only when you review and merge that pull request.',
                'It refuses, and changes nothing, when a checkout has uncommitted edits, untracked files or unpushed '
-               'commits, or when a mounted component is not in the saved versions.']
+               'commits, or when a mounted component is not in the saved versions.',
+               'Nothing newer is claimed to work together beyond what the catalogue and the pull request\'s checks show. '
+               'Nothing is built, and no database migration runs, until the pull request is merged and the new version starts.']
+    if private(state):
+        effects.append(f'Private, and not changed by this: {", ".join(private(state))}. Their owners must update them '
+                       'from the upgrade notes; until then the pull request\'s check may fail.')
     dirty = uncommitted(state, platform=True) + (['the application'] if state['application']['uncommitted_files'] else [])
     if dirty:
         effects.append(f'Uncommitted files now in: {", ".join(dirty)}. Update will refuse unless they are only '
@@ -192,17 +214,19 @@ def pin(ws, state, _arguments):
 def check(ws, state, _arguments):
     changes = moves(state)
     actions = [f'Build with and, only if every check passes, save {line}.' for line in changes]
-    actions += ['Build the candidate in a separate checkout and test it against the empty database named by '
-                'BILIBI_CHECK_DATABASE_URL. This takes a while.',
+    supplied = os.environ.get('BILIBI_CHECK_DATABASE_URL')
+    temporary = not supplied and not os.environ.get('DATABASE_URL') and check_database.private_port(ws.PLATFORM)
+    actions += ['Build the candidate in a separate checkout and test it in a fresh local database.' if temporary else
+                'Build the candidate in a separate checkout and test it against the empty database named by BILIBI_CHECK_DATABASE_URL.',
                 'Record the successful check, which ./bilibi release requires.']
     plan = {'command': ['check', '--yes'] if changes else ['check'], 'actions': actions, 'effects': [
         'A failed build or check leaves the saved versions as they were.',
-        'It leaves migrations and seed data in that test database; it never uses the development database.']}
-    if not os.environ.get('BILIBI_CHECK_DATABASE_URL'):
-        plan['blocked'] = ('BILIBI_CHECK_DATABASE_URL is not set where this command runs. Point it at a separate empty '
-                           'PostgreSQL 18 database in your shell, or in the environment of the MCP registration '
-                           '(docs/guides/releasing.md). Never type a database address or password into a chat.')
-    elif uncommitted(state):
+        'Remove the temporary check database when the check finishes.' if temporary else
+        'It leaves migrations and seed data in the supplied test database.']}
+    if not supplied and not temporary:
+        plan['blocked'] = ('Run ./bilibi start to start the private database, or set BILIBI_CHECK_DATABASE_URL '
+                           'to an empty PostgreSQL 18 database (docs/guides/releasing.md).')
+    if uncommitted(state):
         plan['blocked'] = (f'{", ".join(uncommitted(state))}: uncommitted files. Commit and push that work first.')
     return plan
 
@@ -245,24 +269,6 @@ def publish(ws, state, arguments):
             plan['blocked'] = f'{tag} is not on origin yet. Run the operation "release" first; it builds the draft.'
     except ValueError as error:
         plan['blocked'] = str(error)
-    return plan
-
-
-def upgrade(ws, state, _arguments):
-    actions = ['Read the Platform\'s catalogue and choose the newest recommended release of the Platform together with '
-               'the matching release of every official Domain and Extension.',
-               'Print the upgrade notes for agents to the job log.',
-               'Create a platform-upgrade branch, push it to origin and open one pull request for you to review.']
-    if not state['application']['adopted_maker_tooling']:
-        actions.insert(2, 'Merge the maker\'s newer files into the same branch.')
-    effects = ['Your default branch changes only when you review and merge that pull request.',
-               'Nothing newer is claimed to work together beyond what the catalogue and the pull request\'s checks show.']
-    if private(state):
-        effects.append(f'Private, and not changed by this: {", ".join(private(state))}. Their owners must update them '
-                       'from the upgrade notes; until then the pull request\'s check may fail.')
-    plan = {'command': ['upgrade'], 'actions': actions, 'effects': effects}
-    if state['application']['uncommitted_files']:
-        plan['blocked'] = 'The application has uncommitted files. Commit or stash them yourself first.'
     return plan
 
 

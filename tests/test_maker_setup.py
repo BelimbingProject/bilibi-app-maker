@@ -12,6 +12,8 @@ class SetupTest(WorkspaceFixture):
         super().setUp()
         self.maker = self.root / 'maker'
         self.remote = self.root / 'bilibi-app-maker.git'
+        # This maker has its own history; the application merges it below.
+        shutil.rmtree(self.remote)
         self.git(self.root, 'init', '--bare', str(self.remote))
         self.git(self.root, 'clone', str(self.remote), str(self.maker))
         self.git(self.maker, 'checkout', '-b', 'main')

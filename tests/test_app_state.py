@@ -90,9 +90,9 @@ class AddressTest(unittest.TestCase):
         self.assertIn(f'BILIBI_DEV_HOST=<name>.localhost in {self.root}/.env', found['rename'])
 
     def test_env_file_gives_only_the_host_and_the_shell_wins(self):
-        (self.root / '.env').write_text('# local\nSOME_PASSWORD=hunter2\nexport BILIBI_DEV_HOST="my-sbg.localhost"\n')
+        (self.root / '.env').write_text('# local\nSOME_PASSWORD=hunter2\nexport BILIBI_DEV_HOST="my-acme.localhost"\n')
         found = self.address()
-        self.assertEqual(found['url'], 'https://my-sbg.localhost')
+        self.assertEqual(found['url'], 'https://my-acme.localhost')
         self.assertNotIn('hunter2', json.dumps(found))
         self.assertEqual(self.address('other.localhost')['set_by'], 'the shell')
         self.assertIn('problem', self.address('example.com'))

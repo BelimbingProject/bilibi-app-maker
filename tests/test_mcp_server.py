@@ -165,7 +165,7 @@ class ConnectTest(McpFixture):
         self.assertEqual(client.server['serverInfo']['name'], 'bilibi-app-maker')
         self.assertIn('not the Platform\'s /mcp', client.server['instructions'])
         tools = {tool['name']: tool for tool in client.request('tools/list')['result']['tools']}
-        self.assertEqual(sorted(tools), ['apply', 'catalogue', 'guide', 'insight', 'jobs', 'logs', 'preview', 'status'])
+        self.assertEqual(sorted(tools), ['apply', 'builds', 'catalogue', 'guide', 'insight', 'jobs', 'logs', 'preview', 'status'])
         self.assertTrue(all(tool['annotations']['readOnlyHint'] for name, tool in tools.items() if name != 'apply'))
         self.assertTrue(tools['apply']['annotations']['destructiveHint'])
         self.assertNotIn('shell', json.dumps(tools).lower())
@@ -189,6 +189,9 @@ class ConnectTest(McpFixture):
         self.assertEqual(client.request('ping')['result'], {})
         self.assertEqual(client.ok('insight')['run']['state'], 'stopped')
         self.assertEqual(client.ok('jobs'), {'jobs': []})
+        self.assertEqual(client.ok('builds')['kinds'], [])
+        self.assertEqual(client.ok('status')['last_good_build'], 'No builds recorded in this copy.')
+        self.assertIn('No build run matching', client.refused('builds', id='ffff'))
         self.assertEqual(before, self.everything())
         self.assertIn('waiting for an AI app', client.stderr())
 
@@ -279,7 +282,7 @@ class RefusalTest(McpFixture):
         self.move(self.domain)
         before = self.everything()
         client = Client(self)
-        for operation, arguments in (('pin', {}), ('check', {}), ('update', {}), ('start', {}), ('stop', {}), ('upgrade', {}),
+        for operation, arguments in (('pin', {}), ('check', {}), ('update', {}), ('start', {}), ('stop', {}),
                                      ('add', {'component': 'extra', 'kind': 'extensions', 'source': EXTENSION_URL,
                                               'commit': self.extension})):
             with self.subTest(operation=operation):
@@ -377,8 +380,8 @@ class RunTest(McpFixture):
         # Tool installation and the launcher are the replaced boundary; the hand-off is real.
         workspace = self.app / 'scripts/workspace.py'
         text = workspace.read_text()
-        self.assertEqual(text.count('    first_start()\n    setup()\n'), 1)
-        workspace.write_text(text.replace('    first_start()\n    setup()\n', '    first_start()\n'))
+        self.assertEqual(text.count('    app_state.record_run(ROOT)\n    setup()\n'), 1)
+        workspace.write_text(text.replace('    app_state.record_run(ROOT)\n    setup()\n', '    app_state.record_run(ROOT)\n'))
         state = self.app / 'scripts/app_state.py'
         state.write_text(state.read_text() + "\nPREREQUISITES = ('git', 'bash')\n")
         (self.platform / 'scripts/fixture-launcher.py').write_text(LAUNCHER)
@@ -415,6 +418,10 @@ class RunTest(McpFixture):
         self.assertEqual((run['ready'], run['job']), (True, started['job']['id']))
         self.assertIn('already running', client.ok('preview', operation='start')['nothing_to_do'])
         self.assertIn('already running', self.command('start', '--background'))
+        record = self.app / '.local/run.json'
+        before = record.read_bytes()
+        self.assertIn('already running at https://bilibi.localhost', self.command('start'))
+        self.assertEqual(record.read_bytes(), before)
         logs = client.ok('logs')
         self.assertIn('FIXTURE_LAUNCHER_READY', logs['job']['log'])
         self.assertNotIn('hunter2', json.dumps(logs))

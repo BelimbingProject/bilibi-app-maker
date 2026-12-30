@@ -41,9 +41,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tag', required=True)
     parser.add_argument('--repository', required=True)
+    # Wall-clock UTC time of this packaging step. verify-package repeats a package with the same value.
+    parser.add_argument('--built-at', help='ISO 8601 UTC time such as 2026-11-29T22:00:00Z (default: now)')
     args = parser.parse_args()
-    if not re.fullmatch(r'app-v\d+\.\d+\.\d+(?:-test)?', args.tag):
-        parser.error('Tag must be app-vX.Y.Z or app-vX.Y.Z-test')
+    if args.built_at is None:
+        args.built_at = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    elif not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', args.built_at):
+        parser.error('Use --built-at as YYYY-MM-DDTHH:MM:SSZ in UTC')
+    if not re.fullmatch(r'(?:app-v\d+\.\d+\.\d+(?:-test)?|nightly-\d{4}-\d{2}-\d{2}(?:-\d{4})?)', args.tag):
+        parser.error('Tag must be app-vX.Y.Z, app-vX.Y.Z-test, nightly-YYYY-MM-DD or nightly-YYYY-MM-DD-HHMM')
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository):
         parser.error('Repository must be owner/name')
     with build_history.stage_context(recipe.ROOT, 'package', dist_dir=recipe.ROOT / 'dist',
@@ -80,7 +86,8 @@ def _package(args):
         raise ValueError('The application release tag must be annotated and carry its release date')
     released = datetime.fromisoformat(tag_date).astimezone(timezone.utc).date().isoformat()
     sources, _ = recipe.recipe()
-    setup = {'repository': args.repository, 'commit': commit, 'tag': args.tag, 'released': released, 'sources': sources}
+    setup = {'repository': args.repository, 'commit': commit, 'tag': args.tag, 'released': released,
+             'sources': sources, 'built_at': args.built_at}
     metadata = {
         'format': 1, 'setup': setup, 'toolchain': toolchain, 'builder': builder,
         'platform': {'version': record['platform_version'], 'commit': record['platform'], 'release': record.get('platform_tag')},

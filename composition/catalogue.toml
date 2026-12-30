@@ -1,0 +1,9 @@
+platform = "188033a9a23acbcd975717970b7f2ea09d209e73"
+
+[domains]
+commerce = "d4903b9a953e6149d1363f3fd7e6ad938fc4fea8"
+factory = "1860405802a304080375f7271436162f6b45baba"
+finance = "065b39aac25bd994d28ed01dec29ea20717fd125"
+people = "92a433b708da6ac6bb0b360c9e463ca6e08125d1"
+people_connector = "a11579eea98645fd54d6645bc47d812395483b57"
+supply_chain = "9afa51d8044aea867ebabbbf5d16034f4b4269c5"

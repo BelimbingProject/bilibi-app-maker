@@ -155,35 +155,6 @@ def _fmt_bytes(value):
     return str(value)
 
 
-def render_list(rows):
-    if not rows:
-        return "No build history in this copy."
-    lines = []
-    for row in rows:
-        snap = row["snapshot"]
-        elapsed = f'{row["elapsed"]:.1f}s' if row.get("elapsed") is not None else "unfinished"
-        commit = (snap.get("source_commits") or {}).get("platform", "unknown")[:12]
-        date = time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime(row["started"]))
-        exit_code = row["exit_code"] if row.get("exit_code") is not None else "unknown"
-        tag = f'  tag={row["release_tag"]}' if row.get("release_tag") else ""
-        trigger = f'  {snap["trigger"]}/{snap["runner_type"]}' if snap.get("trigger") else ""
-        lines.append(f'{row["id"][:12]}  {date}  {row["kind"]}  {commit}  {elapsed}  exit={exit_code}{tag}{trigger}')
-        for stage in row["stages"]:
-            duration = f'{stage["elapsed"]:.1f}s' if stage.get("elapsed") is not None else "unfinished"
-            codes = ", ".join(stage.get("diagnostic_codes") or [])
-            extra = []
-            if stage.get("failure_kind"):
-                extra.append(stage["failure_kind"])
-            if codes:
-                extra.append(codes)
-            cargo = stage.get("cargo") or {}
-            if cargo.get("dirty_units") is not None or cargo.get("fresh_units") is not None:
-                extra.append(f'units {cargo.get("dirty_units", "?")} dirty/{cargo.get("fresh_units", "?")} fresh')
-            lines.append(f'  {stage["name"]}: {duration} (exit={stage["exit_code"]})'
-                         + (f' [{" ; ".join(extra)}]' if extra else ""))
-    return "\n".join(lines)
-
-
 def render_run(row):
     snap = row["snapshot"]
     lines = [

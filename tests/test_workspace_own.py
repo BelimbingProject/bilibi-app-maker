@@ -97,7 +97,7 @@ class OwnTest(unittest.TestCase):
 
     def assert_owned(self):
         self.assertEqual(self.git(self.app, 'remote', 'get-url', 'origin'), APP_URL)
-        # The exact maker address that ./bilibi upgrade and update require.
+        # The exact maker address that ./bilibi update requires.
         self.assertEqual(self.git(self.app, 'remote', 'get-url', 'upstream'), MAKER_URL)
         self.assertEqual(self.git(self.app, 'rev-parse', '--abbrev-ref', 'main@{upstream}'), 'origin/main')
         self.assertEqual(self.git(self.root / 'shop.git', 'rev-parse', 'main'), self.git(self.app, 'rev-parse', 'main'))
@@ -124,6 +124,17 @@ class OwnTest(unittest.TestCase):
         self.assert_owned()
         self.assertIn('already exists (private, empty)', output)
         self.assertFalse(any(call.startswith('repo create') for call in self.calls()))
+
+    def test_maker_licence_on_main_stops_before_contacting_github(self):
+        shutil.copy2(ROOT / 'LICENSE', self.app / 'LICENSE')
+        self.git(self.app, 'add', 'LICENSE')
+        self.git(self.app, 'commit', '-m', 'Original maker licence')
+        self.git(self.app, 'switch', '-c', 'topic')
+        (self.app / 'LICENSE').write_text('Copyright Acme')
+        self.git(self.app, 'commit', '-am', 'Only on a branch')
+        self.refused("maker's MIT licence", 'git mv LICENSE licenses/bilibi-app-maker.txt',
+                     'git commit -m "Set application licence"', './bilibi own acme/shop')
+        self.assertEqual(self.calls(), [])
 
     def test_a_repository_with_commits_is_refused(self):
         self.git(self.root, 'init', '--bare', '-b', 'main', str(self.root / 'shop.git'))

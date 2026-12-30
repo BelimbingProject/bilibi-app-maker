@@ -13,6 +13,7 @@ import subprocess
 import time
 
 import app_state
+import check_database
 
 ERROR = re.compile(r'\b(error|panicked|failed|refused|fatal|not running)\b', re.I)
 
@@ -62,9 +63,8 @@ def database(platform):
     env = {**os.environ, 'PGCONNECT_TIMEOUT': '3'}
     target = os.environ.get('DATABASE_URL')
     if not target:
-        try:
-            port = int((Path(platform) / '.local/postgres18/port').read_text().strip())
-        except (OSError, ValueError):
+        port = check_database.private_port(platform)
+        if not port:
             return unavailable('This copy has no private database yet; it is created by the first start.')
         # The launcher's own fixed local account for the private database.
         target = f'postgres://bilibi@127.0.0.1:{port}/bilibi'

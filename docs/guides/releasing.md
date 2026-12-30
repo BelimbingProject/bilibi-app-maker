@@ -4,10 +4,9 @@ Check the versions you want to use, then release the saved build record to your 
 
 ## Check your versions
 
-For example, fix Finance in `sources/platform/apps/domains/finance`, then commit and push it to `origin`. Provide a separate empty disposable PostgreSQL 18 database, then run:
+For example, fix Finance in `sources/platform/apps/domains/finance`, then commit and push it to `origin`. After the first local start, run the check in a second terminal.
 
 ```sh
-export BILIBI_CHECK_DATABASE_URL=postgresql://YOUR-USER@127.0.0.1:5432/EMPTY-DISPOSABLE-DATABASE
 ./bilibi check
 ```
 
@@ -27,16 +26,26 @@ To save your choices now and test later, run `./bilibi pin`. It asks the same qu
 
 Each source URL must use HTTPS without credentials and each commit must be a full lowercase 40-character ID. Domains and Extensions also need their declared `id`. Domains and Extensions are optional. Keep each part's `origin` at the URL in the saved record.
 
+The release build excludes workspace packages under `fixtures/walkthrough`; they are proof programs, not application artifacts. Check still formats and lints all workspace targets.
+
 Checks with no accepted changes restore the saved dependency lock. They do not choose new dependencies. The release workflow on GitHub always builds only the committed record, even if `--yes` is supplied. It never asks about local sources or updates the record.
 
-Run the combined gates with a **separate empty disposable PostgreSQL 18 database**:
+### Check database
+
+By default, each check creates a new database on the private PostgreSQL 18 server started by `./bilibi start`. It removes that database when the check finishes, even on failure.
+
+If you set `DATABASE_URL`, provide a separate empty PostgreSQL 18 database in `BILIBI_CHECK_DATABASE_URL`. Check leaves the tables in a database you supply. Use a fresh name each time. For example, to keep a check database on the private server, run these commands from the application folder.
 
 ```sh
-export BILIBI_CHECK_DATABASE_URL=postgresql://YOUR-USER@127.0.0.1:5432/EMPTY-DISPOSABLE-DATABASE
-./bilibi check
+port=$(cat "${BILIBI_SOURCE_DIR:-sources}/platform/.local/postgres18/port")
+name=bilibi_check_$(date +%s)
+PGPASSWORD=bilibi createdb -h 127.0.0.1 -p "$port" -U bilibi "$name" &&
+  BILIBI_CHECK_DATABASE_URL="postgresql://bilibi:bilibi@127.0.0.1:$port/$name" ./bilibi check
 ```
 
-`DATABASE_URL` remains your development connection and is never an implicit check target. Check refuses the same database or a database with existing tables or views. Check leaves its migrations and production seed in the disposable database; provide a new empty database on the next run. It seeds that database as a Dev copy, because its boot check uses HTTP on a loopback address, which the Platform allows only for Dev copies. Set `SETUP_CI_PORT` if the default check port, 38971, is occupied.
+When you finish inspecting that database, remove it with `PGPASSWORD=bilibi dropdb -h 127.0.0.1 -p "$port" -U bilibi "$name"`.
+
+`DATABASE_URL` remains your development connection and is never an implicit check target. Check refuses the same database or a database with existing tables or views. The boot check uses a Dev copy for loopback HTTP. Set `SETUP_CI_PORT` if the default check port, 38971, is occupied.
 
 `BILIBI_SOURCE_DIR` overrides the source directory; `BILIBI_BUILD_DIR` still overrides outputs and caches. `CARGO_TARGET_DIR` overrides Cargo output. Use absolute paths outside editable sources for outputs. The native builder uses these paths directly. Record candidates use a separate checkout beside the build directory and share tools and compiler caches. Your editable sources stay untouched.
 
@@ -160,6 +169,8 @@ Every server checks the one proof policy pinned during setup before it unpacks o
 GitHub stores the signed provenance separately from the release assets. Servers verify each selected asset against that provenance, the application repository and `.github/workflows/release.yml` before they unpack or install it.
 
 `release.json` includes both `reference` and `commit` for containers because the existing upload preview and installer result use those different names. Extension identities are recorded and checked against the program; the current Platform upload preview does not display Extensions.
+
+`release.json` also records `setup.built_at`, the UTC instant when the archive was packaged, as `YYYY-MM-DDTHH:MM:SSZ`. The status bar reads it to show a nightly's build time (`build mmdd-hhmm`) instead of only its date. `package.py --built-at` fixes the value (the default is the current time), and the release workflow passes one value to both packaging and its determinism check so the same bytes package identically. Alongside `app-vX.Y.Z`, `package.py` accepts a `nightly-YYYY-MM-DD` or `nightly-YYYY-MM-DD-HHMM` tag for nightly builds.
 
 ## Build requirements
 

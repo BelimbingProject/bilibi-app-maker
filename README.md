@@ -19,11 +19,11 @@ Use Bilibi app maker to run your own Bilibi on your servers. For developing and 
 
 ## Start here
 
-1. Clone the maker into a folder named after your product, prepare it, then start it:
+1. Clone the maker into a folder named after your company. Bilibi uses the folder name for the first local company. To choose another name, put `BILIBI_DEV_COMPANY=Acme` in `.env` before the first start.
 
 ```sh
-git clone https://github.com/BelimbingProject/bilibi-app-maker my-bilibi
-cd my-bilibi
+git clone https://github.com/BelimbingProject/bilibi-app-maker Acme
+cd Acme
 ./bilibi setup
 ./bilibi start
 ```
@@ -32,22 +32,23 @@ Your copy opens at `https://bilibi.localhost`. If you run more than one Bilibi o
 
 Leave `./bilibi start` running; it rebuilds when the code changes. Refresh the browser to see the change. Run `./bilibi update` any time, including in another terminal while start is running, to bring your application and sources to their saved commits. After the one-time adoption below, it first moves `maker.lock` to the newest maker and lists the maker commits, so you can publish that change in a pull request.
 
-Setup records the official maker in `maker.toml` and `maker.lock`, then prepares sources and prerequisites such as Rust, PostgreSQL and Node. It does not build, start services or migrate a database. Repeated setup uses the same lock; `./bilibi update` deliberately takes newer maker and application versions. The first start builds Bilibi, so it takes a while. On the first start, Bilibi opens in your browser at the sign-in page. Later starts print its address. Sign in as `ai@agent.my` / `bilibi-dev`. You now have the Platform on its own: sign-in, companies, people, users, permissions and audit.
+Setup records the official maker in `maker.toml` and `maker.lock`, then prepares sources and prerequisites such as Rust, PostgreSQL and Node. It does not build, start services or migrate a database. Repeated setup uses the same lock; `./bilibi update` deliberately takes newer maker and application versions. The first start builds Bilibi, so it takes a while. On the first start, Bilibi opens in your browser at the sign-in page. Later starts print its address. The sign-in page fills in `admin@example.test` for a new copy. The initial password is `bilibi-dev`. Existing copies keep their accounts. If you skip the business features, you start with the Platform alone.
 
-2. Add the business features you want. A Domain is one business area, such as Finance; an Extension adapts or connects one. The first `./bilibi start` lists them, with a line about each, before it builds anything. Move with the arrow keys and tick with space, or type an item's number, then press Enter and `y` to add them. To see the list again later:
+2. Add the business features you want. A Domain is one business area, such as Finance; an Extension adapts or connects one. The first `./bilibi start` lists them, with a line about each, before it builds anything. Move with the arrow keys and tick with space, or type an item's number, then press Enter to add them. Enter with no ticks skips this step. Press `q` to cancel the start. To see the list again later:
 
 ```sh
 ./bilibi choose
 ```
 
-If you already know the name, add it directly and start again:
+If you know the name, add it from another terminal. A running copy rebuilds automatically. If it is stopped, run `./bilibi start` after adding the feature.
 
 ```sh
 ./bilibi add finance
-./bilibi start
 ```
 
-The **Software** page in Bilibi lists the same Domains and Extensions, and shows the exact `add` command for each one.
+The first start, `./bilibi choose` and `./bilibi add finance` use the Domain revisions in `composition/catalogue.toml` for the supplied Platform. If you move to another Platform commit, new additions follow their default branches. A command with an explicit commit always uses that commit.
+
+With the supplied Platform, **Administration › System › Software** shows the same pins and an `add` command for each available Domain.
 
 You can also let Claude or Codex run these commands for you. The assistant shows what each command will do, and you confirm before anything changes: see [Working with an AI assistant](docs/guides/ai-assistants.md).
 
@@ -96,12 +97,12 @@ git commit -m "Adopt versioned shared maker tooling"
 git push
 ```
 
-Your folder now has two remotes. `origin` is your application, where you push. `upstream` is the maker. `./bilibi update` takes its later tooling improvements without merging maker files, and records the maker version in `maker.lock`. `./bilibi upgrade` moves the Platform to its newest recommended release, and in an application that still carries copied maker files it also merges them, through one pull request. See [Take maker updates](docs/guides/maker-updates.md).
+Your folder now has two remotes. `origin` is your application, where you push. `upstream` is the maker. `./bilibi update` is the one command that keeps you current: it takes the newest maker (recorded in `maker.lock`, or merged into an application that still carries copied maker files) and moves the Platform to its newest recommended release, all through one pull request. See [Take maker updates](docs/guides/maker-updates.md).
 
 > [!WARNING]
 > Clone the maker as shown. A copy made any other way, such as a downloaded ZIP file, has none of the maker's history. First setup requires a Git checkout and verifies retained managed scripts against official maker history. Customized managed scripts need an explicit port before setup can continue.
 
-4. Check and release the versions you tested. Commit and push changes in each part's own repository first. Check uses supported installed Node, with automatic private fallback; GitHub builds releases with pinned tools. Provide a separate empty PostgreSQL 18 database for check (see the release guide):
+4. Check and release the versions you tested. Commit and push changes in each part's own repository first. Check uses supported installed Node, with automatic private fallback; GitHub builds releases with pinned tools. Check creates a temporary database on your local PostgreSQL 18 server. If you set `DATABASE_URL`, [supply a separate empty database](docs/guides/releasing.md#check-database).
 
 ```sh
 ./bilibi check
@@ -119,7 +120,7 @@ Check asks about each part with new commits. Say yes to use them and save the bu
 - [Working with an AI assistant](docs/guides/ai-assistants.md): `./bilibi mcp` lets Claude or Codex run your application's commands on your computer, with a preview and your confirmation before each change. It is separate from the `/mcp` inside a running Bilibi, which does business work.
 - [Private sources](docs/guides/private-sources.md): `./bilibi connect-private-sources` lets checks read your private Domains and Extensions.
 - [Connecting servers](docs/guides/connecting-servers.md): `./bilibi connect-servers` lets your servers read a private application's releases without a token that expires.
-- [Taking maker updates](docs/guides/maker-updates.md): `./bilibi update` for adopted applications (`maker.lock`, going back, one-time adoption, recovery) and `./bilibi upgrade` for merging maker files and moving the Platform.
+- [Taking maker updates](docs/guides/maker-updates.md): `./bilibi update` takes the newest maker and Platform in one pull request (`maker.lock`, going back, one-time adoption, recovery).
 - [Application repositories](docs/guides/about.md): where changes belong and what the maker provides.
 
 ## CI runners
@@ -144,7 +145,11 @@ CI warns about a Rust file over 800 lines that is new or got longer in your pull
 
 ### Local build history
 
-`./bilibi builds` lists recent build, check, package and release attempts. Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to any of those forms for structured output.
+`./bilibi builds` prints the recent build, check, package and release attempts as a pipeline: newest first, one row per run, one column per step. A step that failed is marked with its compiler error codes. Under each table, a line gives the usual time of every step (the middle value of the last ten good runs of that kind, once there are three), and a step that took more than twice its usual time is marked `!`. The last line says when the last good build was and how the newest one went; `./bilibi status` prints the same line.
+
+Pass a run ID or unique prefix (`./bilibi builds <id>`) to inspect one run, or `./bilibi builds --compare <id1> <id2>` to compare two runs across sources, configuration, hardware constraints and stage timings. Add `--json` to the list or to either of those forms for structured output.
+
+`./bilibi builds --html` writes the same grid to one file, `.local/build-reports/builds.html`, with a coloured cell and a small bar for every step. The file has no script and loads nothing from the network, so you can open it in any browser or send it as it is. It is rewritten each time.
 
 App Maker writes compact run and stage metadata to `.local/build-history.sqlite3` in the application checkout and keeps large Cargo timing HTML reports and optional trace logs on disk under `.local/build-reports/` (override with `BILIBI_BUILD_REPORTS`). Report retention is bounded independently of job log retention (`BILIBI_BUILD_HISTORY_KEEP_REPORTS`, default `20` runs, and `BILIBI_BUILD_HISTORY_MAX_REPORT_BYTES`, default `256 MiB`).
 

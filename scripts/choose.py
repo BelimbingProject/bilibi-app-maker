@@ -1,8 +1,7 @@
 """Guided choice of official Domains and Extensions from the Platform catalogue.
 
-The list comes from the Platform's catalogue.json, the same file the Software
-page reads. Choosing changes nothing by itself: the caller runs ./bilibi add
-for each confirmed choice, so add's checks and refusals stay the only way in.
+The list comes from the Platform's catalogue.json. Enter runs ./bilibi add
+for each ticked choice, so add's checks and refusals stay the only way in.
 """
 import contextlib
 import os
@@ -10,8 +9,7 @@ import shutil
 import sys
 
 LAYERS = (('domains', 'Domains'), ('extensions', 'Extensions'))
-HELP = ('Up/down arrows move, space ticks, or type an item\'s number. '
-        'Enter goes on; q cancels.')
+HELP = 'Arrows move, space or a number ticks. Enter adds or skips. q cancels.'
 
 
 def options(catalogue, mounted=()):
@@ -161,18 +159,11 @@ def pick(choices, read, out):
     return None
 
 
-def confirm(chosen, read, out):
-    names = ', '.join(f'{name} ({component})' for _, component, name, _ in chosen)
-    out.write(f'Add {names}? Press y to add, any other key to cancel.\n')
-    out.flush()
-    return next(iter(read), 'quit') in ('y', 'Y')
-
-
 def guided(catalogue, mounted, add, read=None, out=None):
-    """Show the list and run add for each confirmed choice; return the added ids.
+    """Run add for each ticked choice. Return the added ids or None on cancellation.
 
     Without a terminal it only prints the list. Nothing is added until the
-    person confirms; add raises on the first refusal, keeping earlier ones."""
+    person presses Enter; add raises on the first refusal, keeping earlier ones."""
     choices = options(catalogue, mounted)
     if not choices:
         print('Every official Domain and Extension in the catalogue is already added. Run ./bilibi status.')
@@ -182,17 +173,14 @@ def guided(catalogue, mounted, add, read=None, out=None):
         return []
     out = out or sys.stdout
     with (keys(sys.stdin) if read is None else contextlib.nullcontext(iter(read))) as read:
-        out.write('Choose the business features to add. A Domain is one business area, such as Finance; '
-                  'an Extension adapts or connects one.\n')
+        out.write('Choose the business features to add.\n')
         try:
             chosen = pick(choices, read, out)
-            if chosen and not confirm(chosen, read, out):
-                chosen = None
         except KeyboardInterrupt:
             chosen = None
     if chosen is None:
         print('Cancelled; nothing was added. Run ./bilibi choose to see the list again.', flush=True)
-        return []
+        return None
     if not chosen:
         print('Nothing ticked; nothing was added. Run ./bilibi choose to see the list again.', flush=True)
         return []

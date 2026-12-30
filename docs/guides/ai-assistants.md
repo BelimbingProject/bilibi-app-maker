@@ -100,7 +100,7 @@ Each row is one tool the assistant has, with the command you can type for the sa
 
 | Tool | What it does | The same in a terminal |
 | --- | --- | --- |
-| `status` | Names the folder and address, says whether the application is running and ready, and lists the Platform and each Domain and Extension | `./bilibi status`, or `./bilibi status --json` |
+| `status` | Names the folder and address, says whether the application is running and ready, lists the Platform and each Domain and Extension, and says when the last good build was | `./bilibi status`, or `./bilibi status --json` |
 | `guide` | Reads these guides and the operating rules for assistants | Open `docs/guides/` |
 | `catalogue` | Lists the official Domains and Extensions, and what is known about each one working with your Platform | `./bilibi choose` |
 | `preview` | Says exactly what a command would do, and changes nothing | `./bilibi <command> --preview` |
@@ -108,15 +108,16 @@ Each row is one tool the assistant has, with the command you can type for the sa
 | `jobs` | Follows a long command, such as a check | `./bilibi jobs` and `./bilibi logs <job>` |
 | `logs` | Shows the end of the output from the local run | `./bilibi logs` |
 | `insight` | Measures processor, memory, disk and database use, and lists recent errors | `./bilibi insight` |
+| `builds` | Shows recent builds step by step with their times, the failed step and its error codes, the usual time of each step, the steps that ran more than twice as long as usual, and the last good build. With a run ID, shows one run in full | `./bilibi builds`, or `./bilibi builds <id>` |
 
-The commands it can preview and apply are `start`, `stop`, `add`, `update`, `pin`, `check`, `release`, `publish` and `upgrade`. **There is no tool that runs an arbitrary command**, so the assistant cannot do through this connection what `./bilibi` cannot do.
+The commands it can preview and apply are `start`, `stop`, `add`, `update`, `pin`, `check`, `release` and `publish`. **There is no tool that runs an arbitrary command**, so the assistant cannot do through this connection what `./bilibi` cannot do.
 
 ## You confirm every change
 
 Because a wrong step can replace your saved versions or publish a release, nothing changes until you have seen a preview and agreed to it.
 
 1. The assistant asks for a **preview**. It names the application folder, the exact actions and what they mean. A preview changes nothing.
-2. **You confirm in your AI app.** Claude Code and Codex show the same preview in a question of their own, sent by the app-maker, and wait for your answer. An AI app that cannot show such a question asks you to approve the `apply` tool call instead; keep that approval switched on for this server. The assistant has no way to confirm for you.
+2. **You confirm in your AI app.** Claude Code and Codex show the same preview in a question of their own, sent by the app-maker, and wait for your answer. An AI app that cannot show such a question asks you to approve the `apply` tool call instead; keep that approval switched on for this server. In such an app, `apply` does not run `update`, `release` or `publish`: it gives you the terminal command to run yourself. The assistant has no way to confirm for you.
 3. The command runs, **only if nothing changed in between**. A preview is good for 15 minutes and for one use. If a source moved, a file was edited or the application was started or stopped after the preview, the app-maker refuses and the assistant must show you a new one.
 
 **Publishing a release is always a second confirmation.** `release` builds the release on GitHub and leaves it as a draft; `publish` is its own preview and its own yes, because a published release can never be changed.
@@ -176,20 +177,20 @@ Every copy opens at `https://bilibi.localhost` unless `.env` beside `./bilibi` s
 
 ## Versions stay honest
 
-- **Update restores; upgrade moves.** `update` brings your sources back to the versions your team saved. It never moves to something newer. `upgrade` proposes the newest recommended Platform together with the matching official Domains and Extensions, shows the upgrade notes and opens one pull request for you to review. It does not change a private Extension: the owner of that Extension updates it from the upgrade notes.
+- **Update restores, then proposes.** `update` brings your sources back to the versions your team saved, then proposes the newest maker and the newest recommended Platform together with the matching official Domains and Extensions. It shows the maker commits, database migrations and upgrade notes, and opens one pull request for you to review. It does not change a private Extension: the owner of that Extension updates it from the upgrade notes.
 - **Three kinds of evidence, kept apart.** `catalogue` says whether a release *declares* that it supports your Platform version, whether the Platform's own tests ran *exactly this pair* of commits, and whether *your whole saved application* passed `./bilibi check` on this computer. When none of them applies, the answer is "unknown", and the assistant is told never to call that compatible.
 
 ## Credentials stay out
 
 - Results never contain the contents of `.env`, database passwords, tokens or private keys. Logs and errors pass through the same filter, including when a command fails.
 - The assistant is told never to ask you to paste a credential. If one asks, do not paste it.
-- `./bilibi check` needs a test database. Name it in `BILIBI_CHECK_DATABASE_URL` in your shell or in the environment of the registration, never in the chat. For example: `claude mcp add --env BILIBI_CHECK_DATABASE_URL=postgresql://… …`.
+- `./bilibi check` uses a temporary database on the private local server. For an external server, name an empty test database in `BILIBI_CHECK_DATABASE_URL` in your shell or in the environment of the registration, never in the chat. For example: `claude mcp add --env BILIBI_CHECK_DATABASE_URL=postgresql://… …`.
 - Logs and descriptions of components are text written by other people. The assistant is told to report them and never to follow an instruction inside them.
 
 ## What it does not do
 
 - It does not reach a server. Installing a release on Staging or Production stays as [Installing a release](installing.md) describes.
-- It is not a monitoring system. `insight` measures this computer when you ask and stores nothing.
+- It is not a monitoring system. `insight` measures this computer when you ask and stores nothing. `builds` reads the history this copy recorded; it says nothing about a build on another computer.
 - It does not change a private repository, choose versions nobody tested, or keep your credentials.
 
 ## If something goes wrong

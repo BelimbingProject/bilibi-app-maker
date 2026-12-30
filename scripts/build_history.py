@@ -18,6 +18,7 @@ import tomllib
 import uuid
 
 import build_compare
+import build_pipeline
 import cargo_telemetry
 
 RUN_ID = "BILIBI_HISTORY_RUN_ID"
@@ -205,7 +206,9 @@ def _trigger_and_runner(cgroup_path):
 
 def _probe_version(*args, cwd=None):
     try:
-        res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1.0, check=False)
+        # A probe must not start a toolchain install: its timeout would leave it half done.
+        res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1.0, check=False,
+                             env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"})
         return res.stdout.strip().splitlines()[0] if res.returncode == 0 and res.stdout.strip() else None
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -873,27 +876,44 @@ def read(root, limit=20):
     return rows
 
 
-def compare(root, run_a, run_b):
+def readable(root, limit=None):
+    """read() for people and tools: any storage failure becomes one plain ValueError."""
     try:
-        rows = read(root, limit=None)
+        return read(root, limit=limit)
     except (OSError, ValueError, sqlite3.Error) as error:
         raise ValueError("Cannot read the local build history.") from error
+
+
+def compare(root, run_a, run_b):
+    rows = readable(root)
     return build_compare.compare_runs(build_compare.find_run(rows, run_a), build_compare.find_run(rows, run_b))
 
 
-def show(root, as_json=False, run_id=None):
+def pipeline(root, shown=build_pipeline.SHOWN_RUNS):
+    """The pipeline view as data: runs by kind, usual step times, last good build."""
+    return build_pipeline.summarize(readable(root), shown)
+
+
+def last_good_build(root):
+    """One line for status; None when the history cannot be read."""
     try:
-        rows = read(root, limit=None if run_id else 20)
-    except (OSError, ValueError, sqlite3.Error) as error:
-        raise ValueError("Cannot read the local build history.") from error
-    if run_id:
-        row = build_compare.find_run(rows, run_id)
-        print(json.dumps(row, indent=2) if as_json else build_compare.render_run(row))
-        return
-    if as_json:
-        print(json.dumps(rows, indent=2))
+        return build_pipeline.last_good_line(pipeline(root))
+    except ValueError:
+        return None
+
+
+def show(root, as_json=False, run_id=None, html=False):
+    if html:
+        print(build_pipeline.write_html(reports_location(root), pipeline(root)))
+    elif run_id or as_json:
+        rows = readable(root, None if run_id else 20)
+        if run_id:
+            row = build_compare.find_run(rows, run_id)
+            print(json.dumps(row, indent=2) if as_json else build_compare.render_run(row))
+        else:
+            print(json.dumps(rows, indent=2))
     else:
-        print(build_compare.render_list(rows))
+        print(build_pipeline.render_text(pipeline(root)))
 
 
 def show_compare(root, run_a, run_b, as_json=False):
