@@ -32,13 +32,17 @@ def repo_name(value):
 def recipe_repos(recipe_path, prefix):
     with recipe_path.open("rb") as stream:
         recipe = tomllib.load(stream)
-    names = set()
+    repos = {}
     for entry in [recipe["platform"], *recipe.get("domains", []), *recipe.get("extensions", [])]:
         url = entry["url"]
         if not url.startswith(prefix) or not url.endswith(".git"):
             raise ValueError("Recipe URL is outside the configured Git mirror namespace")
-        names.add(repo_name(url[len(prefix):-4]))
-    return names
+        name = repo_name(url[len(prefix):-4])
+        commit = entry["commit"]
+        if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError(f"{name}: commit must be a full lowercase 40-character commit ID")
+        repos.setdefault(name, set()).add(commit)
+    return repos
 
 
 def clean_git_environment(base):
@@ -75,7 +79,7 @@ def is_mirror_of(location, origin):
         return False
 
 
-def sync_one(mirror_dir, origin, name):
+def sync_one(mirror_dir, origin, name, pins=()):
     location = mirror_dir / f"{name}.git"
     if location.is_symlink():
         raise ValueError(f"{location}: refusing a symlink instead of a mirror")
@@ -83,16 +87,24 @@ def sync_one(mirror_dir, origin, name):
     # Checked once, outside the retries: waiting does not turn a folder into the right mirror.
     if existing and not is_mirror_of(location, origin):
         raise ValueError(f"{location}: not a bare mirror of the requested origin")
+    pin_refs = [f"+{pin}:refs/bilibi/pins/{pin}" for pin in sorted(pins)]
     for attempt in range(5):
         try:
             if existing:
-                # Keep old refs during errors, even when Git maintenance or pruning is configured.
+                # Update ordinary refs and every required pin together, or keep the last good refs.
                 git("fetch", "--atomic", "--no-prune", "--no-prune-tags", "--no-auto-maintenance",
-                    "origin", cwd=location)
+                    "origin", "+refs/*:refs/*", "^refs/bilibi/pins/*", *pin_refs, cwd=location)
             else:
                 with tempfile.TemporaryDirectory(prefix=".mirror-", dir=mirror_dir) as tmp:
                     staged = Path(tmp) / "repository.git"
                     git("clone", "--mirror", "--", origin, str(staged))
+                    # This namespace belongs to the mirror, not the origin.
+                    refs = git("for-each-ref", "--format=%(refname)", "refs/bilibi/pins/", cwd=staged)
+                    for ref in refs.splitlines():
+                        git("update-ref", "-d", ref, cwd=staged)
+                    if pin_refs:
+                        git("fetch", "--atomic", "--no-prune", "--no-prune-tags", "--no-auto-maintenance",
+                            "origin", *pin_refs, cwd=staged)
                     staged.rename(location)
             return True
         except subprocess.TimeoutExpired:
@@ -193,7 +205,9 @@ def main(argv=None):
             parser.error("expected a command after run --")
         return run_offline(mirror_dir, args.origin_prefix, command)
     try:
-        names = recipe_repos(args.recipe, args.origin_prefix) | {repo_name(name) for name in args.extra}
+        repos = recipe_repos(args.recipe, args.origin_prefix)
+        for name in args.extra:
+            repos.setdefault(repo_name(name), set())
         mirror_dir.mkdir(parents=True, exist_ok=True)
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
         print(f"Invalid mirror configuration: {exc}", file=sys.stderr)
@@ -203,9 +217,9 @@ def main(argv=None):
     try:
         with path.open("a") as lock:
             lock_exclusive(lock, path, max(0, args.lock_wait))
-            for name in sorted(names):
+            for name in sorted(repos):
                 try:
-                    ok = sync_one(mirror_dir, args.origin_prefix + name + ".git", name) and ok
+                    ok = sync_one(mirror_dir, args.origin_prefix + name + ".git", name, repos[name]) and ok
                 except (OSError, ValueError) as exc:
                     print(exc, file=sys.stderr)
                     ok = False

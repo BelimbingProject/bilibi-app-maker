@@ -30,9 +30,17 @@ reach the other owner's repositories.
 Pass `--extra repo-name` to sync a repository outside the composition, such as
 the application or tool source.
 
-`sync` exits nonzero if any repository fails to refresh but keeps its previous
-refs; treat that exit as a warning if your scheduler should build from the last
-good mirror. It retries a failed fetch or clone with backoff, except when the
+`sync` fetches every recipe commit by its full ID into a persistent local ref,
+even if the commit is not advertised by a branch or tag. It reserves
+`refs/bilibi/pins/` for these refs and retains old pins as recipes change. The
+origin must permit fetching the specified commits by ID. A new mirror is not
+published unless all its pins are fetched; an existing mirror refreshes its
+ordinary refs and required pins atomically.
+
+`sync` exits nonzero if any repository or required pin fails to refresh but
+keeps its previous refs. Treat that exit as a warning only if the last good
+mirror contains every pin needed by the build; a newly requested pin may be
+missing. It retries a failed fetch or clone with backoff, except when the
 origin refuses access or has no such repository.
 
 `run` holds a shared lock until its command exits, and `sync` waits for running

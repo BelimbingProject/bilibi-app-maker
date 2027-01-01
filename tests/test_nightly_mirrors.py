@@ -27,7 +27,13 @@ class NightlyMirrors(unittest.TestCase):
         self.local = self.root / "local mirrors"
         self.local.mkdir()
         self.recipe = self.root / "setup.toml"
-        self.recipe.write_text('[platform]\nurl = "' + self.prefix + 'platform.git"\n')
+        self.write_recipe("a" * 40)
+
+    def write_recipe(self, commit, extra=""):
+        self.recipe.write_text(
+            'format = 1\ntargets = ["x86_64-unknown-linux-gnu"]\n[platform]\n'
+            f'url = "{self.prefix}platform.git"\ncommit = "{commit}"\n' + extra
+        )
 
     def git(self, *args, **kwargs):
         return subprocess.run(["git", *args], check=True, text=True, capture_output=True, **kwargs).stdout.strip()
@@ -56,10 +62,7 @@ class NightlyMirrors(unittest.TestCase):
     def test_app_maker_materializes_pinned_recipe_and_keeps_canonical_origin(self):
         work, commit = self.create_origin()
         self.git("clone", "--mirror", str(work), str(self.local / "platform.git"))
-        self.recipe.write_text(
-            'format = 1\ntargets = ["x86_64-unknown-linux-gnu"]\n[platform]\n'
-            f'url = "{self.prefix}platform.git"\ncommit = "{commit}"\n'
-        )
+        self.write_recipe(commit)
         env = {**os.environ, "BILIBI_TOOL_APPLICATION_ROOT": str(self.root),
                "BILIBI_SOURCE_DIR": str(self.root / "sources"), "BILIBI_BUILD_DIR": str(self.root / "build")}
         recipe_script = str(Path(mirrors.__file__).resolve().with_name("recipe.py"))
@@ -87,11 +90,12 @@ class NightlyMirrors(unittest.TestCase):
 
     def test_recipe_reads_unique_platform_domain_extension_repos(self):
         with self.recipe.open("a") as f:
-            f.write('[[domains]]\nurl = "' + self.prefix + 'billing.git"\n'
-                    '[[extensions]]\nurl = "' + self.prefix + 'billing.git"\n')
-        self.assertEqual(mirrors.recipe_repos(self.recipe, self.prefix), {"platform", "billing"})
+            f.write(f'[[domains]]\nurl = "{self.prefix}billing.git"\ncommit = "{"b" * 40}"\n'
+                    f'[[extensions]]\nurl = "{self.prefix}billing.git"\ncommit = "{"c" * 40}"\n')
+        self.assertEqual(mirrors.recipe_repos(self.recipe, self.prefix),
+                         {"platform": {"a" * 40}, "billing": {"b" * 40, "c" * 40}})
         with self.recipe.open("a") as f:
-            f.write('[[extensions]]\nurl = "' + self.prefix + '../other.git"\n')
+            f.write('[[extensions]]\nurl = "' + self.prefix + '../other.git"\ncommit = "' + 'd' * 40 + '"\n')
         with self.assertRaises(ValueError):
             mirrors.recipe_repos(self.recipe, self.prefix)
 
@@ -117,7 +121,8 @@ class NightlyMirrors(unittest.TestCase):
 
     def mirrored(self):
         """An origin, its URL, and patched Git config that reaches it without a network."""
-        work, _commit = self.create_origin()
+        work, commit = self.create_origin()
+        self.write_recipe(commit)
         origin = self.prefix + "platform.git"
         patcher = patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1",
                                           "GIT_CONFIG_KEY_0": f"url.{work.as_uri()}.insteadOf",
@@ -132,6 +137,74 @@ class NightlyMirrors(unittest.TestCase):
             code = mirrors.main(["--mirror-dir", str(self.local), "--origin-prefix", self.prefix,
                                  "sync", "--recipe", str(self.recipe), *args])
         return code, stderr.getvalue()
+
+    def test_unadvertised_pins_are_kept_and_materialize_offline(self):
+        work, _origin = self.mirrored()
+
+        def orphan(message):
+            return self.git("-C", str(work), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "commit-tree", "HEAD^{tree}", "-m", message)
+
+        first, second = orphan("first orphan"), orphan("second orphan")
+        tip = self.git("-C", str(work), "rev-parse", "HEAD")
+        # An origin ref in the reserved namespace must not replace a cached pin.
+        self.git("-C", str(work), "update-ref", f"refs/bilibi/pins/{first}", tip)
+        self.write_recipe(first)
+        self.assertEqual(self.sync(), (0, ""))
+        mirror = self.local / "platform.git"
+        self.assertEqual(self.git("--git-dir", str(mirror), "rev-parse", f"refs/bilibi/pins/{first}"), first)
+
+        # Two recipe entries may name the same repository at different pins.
+        self.write_recipe(first, f'[[domains]]\nid = "example"\nurl = "{self.prefix}platform.git"\n'
+                                f'commit = "{second}"\n')
+        self.assertEqual(self.sync(), (0, ""))
+        self.git("--git-dir", str(mirror), "gc", "--prune=now")
+        for commit in (first, second):
+            self.assertEqual(self.git("--git-dir", str(mirror), "rev-parse", f"refs/bilibi/pins/{commit}"), commit)
+        # A later recipe still keeps the old pinned ref, despite the origin's conflicting ref.
+        self.write_recipe(second)
+        self.assertEqual(self.sync(), (0, ""))
+        self.assertEqual(self.git("--git-dir", str(mirror), "rev-parse", f"refs/bilibi/pins/{first}"), first)
+        self.write_recipe(first, f'[[domains]]\nid = "example"\nurl = "{self.prefix}platform.git"\n'
+                                f'commit = "{second}"\n')
+        env = {**os.environ, "BILIBI_TOOL_APPLICATION_ROOT": str(self.root),
+               "BILIBI_SOURCE_DIR": str(self.root / "sources"), "BILIBI_BUILD_DIR": str(self.root / "build")}
+        recipe_script = str(Path(mirrors.__file__).resolve().with_name("recipe.py"))
+        got = self.run_offline(sys.executable, recipe_script, "materialize", env=env)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        for folder, commit in ((self.root / "sources/platform", first),
+                               (self.root / "sources/platform/apps/domains/example", second)):
+            self.assertEqual(self.git("-C", str(folder), "rev-parse", "HEAD"), commit)
+
+    def test_missing_pin_fails_without_publishing_or_advancing_refs(self):
+        work, _origin = self.mirrored()
+        good = self.git("-C", str(work), "rev-parse", "HEAD")
+        bad = "f" * 40
+        self.write_recipe(bad)
+        with patch.object(mirrors, "sleep"):
+            code, stderr = self.sync()
+        self.assertEqual(code, 1)
+        self.assertIn("platform: mirror refresh failed", stderr)
+        self.assertFalse((self.local / "platform.git").exists())
+
+        self.write_recipe(good)
+        self.assertEqual(self.sync(), (0, ""))
+        self.git("-C", str(work), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "--allow-empty", "-m", "new branch tip")
+        self.write_recipe(bad)
+        with patch.object(mirrors, "sleep"):
+            code, _stderr = self.sync()
+        self.assertEqual(code, 1)
+        mirror = self.local / "platform.git"
+        self.assertEqual(self.git("--git-dir", str(mirror), "rev-parse", "refs/heads/main"), good)
+        self.assertEqual(self.git("--git-dir", str(mirror), "rev-parse", f"refs/bilibi/pins/{good}"), good)
+
+    def test_invalid_pin_is_rejected_before_touching_mirrors(self):
+        self.write_recipe("--bad")
+        code, stderr = self.sync()
+        self.assertEqual(code, 2)
+        self.assertIn("commit must be a full lowercase 40-character commit ID", stderr)
+        self.assertEqual(list(self.local.iterdir()), [])
 
     def test_existing_mirror_of_another_origin_or_refspec_is_refused_without_retry(self):
         _work, origin = self.mirrored()
