@@ -59,11 +59,12 @@ python3 "$tools/scripts/nightly_profile.py" "$PWD" check
 `check` validates the file and prints its values. `shell` prints them as assignments for a Bash script:
 
 ```bash
-eval "$(python3 "$tools/scripts/nightly_profile.py" "$PWD" shell)"
+assignments=$(python3 "$tools/scripts/nightly_profile.py" "$PWD" shell) || exit $?
+eval "$assignments"
 echo "$BILIBI_NIGHTLY_TAG_PREFIX"
 ```
 
-The names are `BILIBI_NIGHTLY_` followed by the key in capitals, such as `BILIBI_NIGHTLY_BUILD_KEEP`. A key you left out has no assignment. An invalid profile prints the fault, exits with status 2 and assigns nothing, so use `set -e`.
+The names are `BILIBI_NIGHTLY_` followed by the key in capitals, such as `BILIBI_NIGHTLY_BUILD_KEEP`. A key you left out has no assignment. An invalid profile prints the fault, exits with status 2 and assigns nothing. Capture the assignments and check the command's status before `eval`: evaluating a failed command substitution directly can hide its failure even with `set -e`.
 
 ## Tags
 
@@ -72,4 +73,4 @@ tag=$(python3 "$tools/scripts/nightly_profile.py" "$PWD" tag)
 python3 "$tools/scripts/nightly_profile.py" "$PWD" check-tag "$tag"
 ```
 
-`tag` prints the tag of a build that starts now: the prefix, then the date and minute in the profile's time zone. `check-tag` refuses a tag that does not name the current minute, with five minutes' grace for one given by hand. A tag dated ahead of real time would make the next real build look already done. When delivering a finished build, add `--delivered`: a build of any age passes and only a future tag is refused.
+`tag` prints the tag of a build that starts now: the prefix, then the date and minute in the profile's time zone. `check-tag` refuses a tag that does not name the current minute, with five minutes' grace for one given by hand. During a repeated daylight-saving hour, the latest occurrence not in the future is used. A tag dated ahead of real time would make the next real build look already done. When delivering a finished build, add `--delivered`: a build of any age passes and only a future tag is refused.

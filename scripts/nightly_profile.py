@@ -157,12 +157,17 @@ def check_tag(profile, tag, now=None, delivered=False):
     if not isinstance(tag, str) or not re.fullmatch(re.escape(prefix) + r'-\d{4}-\d{2}-\d{2}-\d{4}', tag):
         raise ValueError(f'The tag must be {form}')
     try:
-        named = datetime.strptime(tag[len(prefix) + 1:], STAMP).replace(tzinfo=zoneinfo.ZoneInfo(zone))
+        named = datetime.strptime(tag[len(prefix) + 1:], STAMP)
     except ValueError:
         raise ValueError(f'{tag} is not a real date and time') from None
-    age = (time.time() if now is None else now) - named.timestamp()
-    if age < 0:
+    tz = zoneinfo.ZoneInfo(zone)
+    # A repeated local minute has two possible instants.
+    instants = [named.replace(tzinfo=tz, fold=fold).timestamp() for fold in (0, 1)]
+    current = time.time() if now is None else now
+    past = [instant for instant in instants if instant <= current]
+    if not past:
         raise ValueError(f'{tag} is dated ahead of the current {zone} time; refusing it')
+    age = current - max(past)
     if not delivered and age >= GRACE:
         raise ValueError(f'{tag} is not the current {zone} time; refusing it')
     return tag

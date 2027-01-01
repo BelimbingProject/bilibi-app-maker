@@ -123,6 +123,46 @@ class NightlyProfileTest(unittest.TestCase):
         refused('not a real date and time', 'nightly-2026-02-30-0600')
         refused('not a real date and time', 'nightly-2026-11-30-2460')
 
+    def test_tag_handles_repeated_local_minutes(self):
+        self.data['tag']['timezone'] = 'America/New_York'
+        profile = nightly_profile.validate(self.data)
+        utc = zoneinfo.ZoneInfo('UTC')
+
+        def instant(hour, minute, second=0):
+            return datetime(2026, 11, 1, hour, minute, second, tzinfo=utc).timestamp()
+
+        tag = 'nightly-2026-11-01-0130'
+        for now in (instant(5, 30, 59), instant(6, 30, 59)):
+            self.assertEqual(nightly_profile.tag_for(profile, now), tag)
+            self.assertEqual(nightly_profile.check_tag(profile, tag, now), tag)
+        # In the first hour, the second occurrence is still future, so it cannot
+        # make an old tag current. In the second, the later occurrence wins.
+        with self.assertRaisesRegex(ValueError, 'is not the current'):
+            nightly_profile.check_tag(profile, tag, instant(5, 35))
+        self.assertEqual(nightly_profile.check_tag(profile, tag, instant(6, 34, 59)), tag)
+        with self.assertRaisesRegex(ValueError, 'is not the current'):
+            nightly_profile.check_tag(profile, tag, instant(6, 35))
+        self.assertEqual(nightly_profile.check_tag(profile, tag, instant(6, 35), delivered=True), tag)
+        for delivered in (False, True):
+            with self.assertRaisesRegex(ValueError, 'dated ahead'):
+                nightly_profile.check_tag(profile, tag, instant(5, 29), delivered=delivered)
+
+    def test_documented_shell_example_stops_if_profile_is_invalid(self):
+        guide = (ROOT / 'docs/guides/nightly-profile.md').read_text()
+        example = next(block.split('```', 1)[0] for block in guide.split('```bash\n')[1:]
+                       if 'assignments=' in block)
+        with tempfile.TemporaryDirectory() as tmp:
+            def run():
+                return subprocess.run(['bash', '-c', 'set -e\ntools=$1\n' + example + '\necho reached',
+                                       'bash', str(ROOT)], cwd=tmp, capture_output=True, text=True)
+
+            missing = run()
+            self.assertEqual((missing.returncode, missing.stdout), (2, ''))
+            self.assertIn('No nightly.toml', missing.stderr)
+            (Path(tmp) / 'nightly.toml').write_text(TEXT)
+            valid = run()
+            self.assertEqual((valid.returncode, valid.stdout), (0, 'nightly\nreached\n'))
+
     def test_command_reports_a_fault_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
             def run(*args):
